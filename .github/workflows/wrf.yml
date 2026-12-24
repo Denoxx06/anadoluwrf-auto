@@ -47,7 +47,7 @@ jobs:
 
       - name: WRF-WPS onbellegini yukle
         id: cache-wrf
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/wrf_bin
           key: wrf-wps-v4.6-ubuntu22
@@ -71,6 +71,13 @@ jobs:
           printf "1\n" | ./configure --build-grib2-libs
           sed -i "s/-lnetcdf/-lnetcdff -lnetcdf/g" configure.wps
           ./compile
+
+      - name: WRF-WPS onbellegini hemen kaydet
+        if: steps.cache-wrf.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/wrf_bin
+          key: wrf-wps-v4.6-ubuntu22
 
       - name: ECMWF IFS 0.25 verisini indir (0-24h)
         run: python3 scripts/fetch_ecmwf.py

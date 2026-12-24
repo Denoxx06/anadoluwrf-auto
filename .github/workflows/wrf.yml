@@ -3,7 +3,7 @@ name: AnadoluWRF 00Z-12Z Auto Run
 on:
   schedule:
     - cron: '50 7 * * *'   # 00Z run (10:50 TSI)
-    - cron: '50 19 * * *'  # 12Z run (22:50 TSI)
+    - cron: '40 19 * * *'  # 12Z run (22:50 TSI)
   workflow_dispatch:
     inputs:
       run_date:

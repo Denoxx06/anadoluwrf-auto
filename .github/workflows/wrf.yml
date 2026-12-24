@@ -80,6 +80,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/config/geo_em.d01.nc" .
           cp "$GITHUB_WORKSPACE/config/namelist.wps" .
           cp "$GITHUB_WORKSPACE/config/namelist.input" ~/wrf_bin/WRF/run/
+          cp "$GITHUB_WORKSPACE/config/namelist.input" .
           python3 "$GITHUB_WORKSPACE/scripts/update_namelists.py"
           ln -sf ungrib/Variable_Tables/Vtable.ECMWF Vtable
           ./link_grib.csh "$GITHUB_WORKSPACE/ecmwf_data/ifs_"

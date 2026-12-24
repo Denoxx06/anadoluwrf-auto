@@ -69,6 +69,7 @@ jobs:
           cd WPS
           export WRF_DIR=~/wrf_bin/WRF
           printf "1\n" | ./configure --build-grib2-libs
+          sed -i "s/-lnetcdf/-lnetcdff -lnetcdf/g" configure.wps
           ./compile
 
       - name: ECMWF IFS 0.25 verisini indir (0-24h)

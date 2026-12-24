@@ -50,13 +50,14 @@ def load_geojson_segments(path):
                     segs.append(np.array(ring))
     return segs
 
-def save_webp(fig, out_path):
+def save_webp(fig, out_path, facecolor="#ffffff"):
     tmp_png = out_path + ".png"
-    fig.savefig(tmp_png, dpi=135, bbox_inches="tight", pad_inches=0.12, facecolor="#ffffff")
+    fig.savefig(tmp_png, dpi=135, bbox_inches="tight", pad_inches=0.12, facecolor=facecolor)
     plt.close(fig)
     Image.open(tmp_png).save(out_path, "WEBP", quality=85, method=4)
     os.remove(tmp_png)
 
+# --- KONVEKTIF / STRATIFORM ICIN MEVCUT BEYAZ TEMA ---
 def setup_base_map(lon, lat, segs, main_title, sub_title, footer):
     fig, ax = plt.subplots(figsize=(10.5, 7.6), facecolor="#ffffff")
     ax.set_facecolor("#eef4fa")
@@ -97,22 +98,41 @@ def setup_base_map(lon, lat, segs, main_title, sub_title, footer):
     fig.text(0.5, 0.015, footer, ha="center", fontsize=8, color="#94a3b8")
     return fig, ax
 
+# --- RADAR VE TOPLAM YAGIS ICIN ESKI KOYU TEMA ---
 def plot_colorbar_field(lon, lat, data, levels, colors, over_color, ticks, segs,
-                        main_title, sub_title, cbar_label, footer, out_path):
-    fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer)
+                        title_text, cbar_label, out_path):
+    bg_outer = "#0b0f19"
+    bg_map   = "#111827"
+
+    fig, ax = plt.subplots(figsize=(10.5, 7.2), facecolor=bg_outer)
+    ax.set_facecolor(bg_map)
+
     cmap = ListedColormap(colors)
     cmap.set_over(over_color)
     norm = BoundaryNorm(levels, cmap.N, clip=False)
     masked = np.ma.masked_less(data, levels[0])
     cs = ax.contourf(lon, lat, masked, levels=levels, cmap=cmap, norm=norm, extend="max", zorder=2)
 
-    cbar = fig.colorbar(cs, ax=ax, orientation="horizontal", fraction=0.036, pad=0.085, aspect=38)
+    for s in segs:
+        ax.plot(s[:, 0], s[:, 1], color="#94a3b8", linewidth=0.6, alpha=0.8, zorder=4)
+
+    ax.set_xlim(float(lon.min()), float(lon.max()))
+    ax.set_ylim(float(lat.min()), float(lat.max()))
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for sp in ax.spines.values():
+        sp.set_edgecolor("#1e293b")
+        sp.set_linewidth(0.8)
+
+    ax.set_title(title_text, fontsize=12.5, fontweight="bold", color="#f8fafc", pad=10)
+
+    cbar = fig.colorbar(cs, ax=ax, orientation="vertical", fraction=0.032, pad=0.02, aspect=24)
     cbar.set_ticks(ticks)
-    cbar.ax.tick_params(labelsize=8, colors="#0f172a")
-    for lbl in cbar.ax.get_xticklabels():
-        lbl.set_fontweight("bold")
-    cbar.set_label(cbar_label, fontsize=8.5, fontweight="bold", color="#1e293b", labelpad=4)
-    save_webp(fig, out_path)
+    cbar.ax.tick_params(labelsize=8.5, colors="#e2e8f0")
+    cbar.set_label(cbar_label, fontsize=9.5, color="#e2e8f0", labelpad=6)
+    cbar.outline.set_edgecolor("#334155")
+
+    save_webp(fig, out_path, facecolor=bg_outer)
 
 def plot_conv_field(lon, lat, conv_map, segs, main_title, sub_title, footer, out_path):
     fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer)
@@ -132,7 +152,7 @@ def plot_conv_field(lon, lat, conv_map, segs, main_title, sub_title, footer, out
     ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.09),
               ncol=4, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1",
               fontsize=7.8, handlelength=1.6, columnspacing=1.2)
-    save_webp(fig, out_path)
+    save_webp(fig, out_path, facecolor="#ffffff")
 
 def main():
     run_date = os.environ["RUN_DATE"]
@@ -155,14 +175,15 @@ def main():
 
     segs = load_geojson_segments(geo_path)
 
-    radar_lv = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65]
-    radar_cl = ["#38bdf8","#0284c7","#0f766e","#16a34a","#65a30d","#a3e635",
-                "#facc15","#f97316","#ea580c","#dc2626","#9f1239","#7e22ce"]
-    radar_tk = [5, 15, 25, 35, 45, 55, 65]
+    radar_lv = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]
+    radar_cl = ["#38bdf8", "#0284c7", "#22c55e", "#16a34a", "#a3e635", "#facc15",
+                "#f59e0b", "#f97316", "#ef4444", "#dc2626", "#d946ef"]
+    radar_tk = [5, 15, 25, 35, 45, 55]
 
-    rain_lv  = [0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0, 75.0, 100.0]
-    rain_cl  = ["#d8e2ee","#10b981","#0284c7","#0369a1","#0f766e","#4ade80",
-                "#a3be5b","#f97316","#ea580c","#ef4444","#dc2626","#9f1239"]
+    rain_lv  = [0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 25.0, 40.0, 60.0, 100.0]
+    rain_cl  = ["#bae6fd", "#38bdf8", "#0284c7", "#22c55e", "#eab308",
+                "#f97316", "#ef4444", "#b91c1c", "#7e22ce"]
+    rain_tk  = [2.0, 5.0, 10.0, 15.0, 25.0, 40.0, 60.0, 100.0]
 
     boundary_str = f"{start_dt.day} {AYLAR[start_dt.month]} {run_hour}Z ECMWF IFS 0.25°"
     base_footer  = f"Başlangıç: {start_dt.strftime('%Y-%m-%d %H:%M UTC')}  |  Sınır Verisi: {boundary_str}"
@@ -196,6 +217,10 @@ def main():
         prev_rainnc, prev_rainc = rainnc, rainc
         d_tot = d_nc + d_c
 
+        # Konvektif yagisi (d_c: mm/saat) Z-R ile dBZ'ye cevirip radara ekle (gercek Hibrit Radar)
+        dbz_conv = np.where(d_c > 0.05, 10.0 * np.log10(300.0 * np.power(np.maximum(d_c, 1e-6), 1.4)), -30.0)
+        refl = np.maximum(refl, dbz_conv)
+
         conv_map = np.zeros_like(lat)
         is_conv = (d_c >= 0.1) & (d_c >= d_nc * 0.35)
         conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & (~is_conv)] = 1.0
@@ -203,20 +228,17 @@ def main():
         conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & is_conv] = 3.0
         conv_map[(d_tot >= 2.0) & is_conv] = 4.0
 
+        dark_time_str = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} ({tsi.strftime('%H:%M TSİ')}) | +{lead_h:02d}h"
         sub_title = f"+{lead_h:02d}h  |  {vdt.strftime('%d.%m.%Y %H:%M UTC')}  ({tsi.strftime('%H:%M TSİ')})"
 
         plot_colorbar_field(
-            lon, lat, refl, radar_lv, radar_cl, "#4a154b", radar_tk, segs,
-            "WRF-ARW (9 km) — Türkiye Simüle Radar (Hibrit)", sub_title,
-            "Kompozit Radar Yansıtabilirliği — Maks. Sütun + Konvektif Katkı (dBZ | 9 km WRF-ARW)",
-            base_footer + "  |  REFL_10CM + Konvektif Z-R",
+            lon, lat, refl, radar_lv, radar_cl, "#9333ea", radar_tk, segs,
+            f"Simüle Radar | {dark_time_str}", "dBZ",
             os.path.join(base_out, "radar", fname)
         )
         plot_colorbar_field(
-            lon, lat, total_rain, rain_lv, rain_cl, "#4a154b", rain_lv, segs,
-            "WRF-ARW (9 km) — Türkiye Toplam Yağış", sub_title,
-            f"Kümülatif Toplam Yağış — {start_dt.strftime('%H:%M')} UTC'den İtibaren (mm | 9 km WRF-ARW)",
-            base_footer,
+            lon, lat, total_rain, rain_lv, rain_cl, "#9333ea", rain_tk, segs,
+            f"Toplam Yağış | {dark_time_str}", "mm",
             os.path.join(base_out, "rain", fname)
         )
         plot_conv_field(

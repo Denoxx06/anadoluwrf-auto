@@ -101,7 +101,7 @@ jobs:
           ln -sf ~/wrf_bin/WPS/met_em.d01.* .
           cp "$GITHUB_WORKSPACE/config/namelist.wps" .
           python3 "$GITHUB_WORKSPACE/scripts/update_namelists.py"
-          python3 -c 'import glob, re, netCDF4; ds=netCDF4.Dataset(sorted(glob.glob("met_em.d01.*.nc"))[0]); ml=int(ds.getncattr("NUM_METGRID_LEVELS")); sl=int(ds.getncattr("NUM_METGRID_SOIL_LEVELS")); print("met_em ->", ml, sl); t=open("namelist.input").read(); t=re.sub(r"num_metgrid_levels\s*=\s*\d+", f"num_metgrid_levels = {ml}", t); t=re.sub(r"num_metgrid_soil_levels\s*=\s*\d+", f"num_metgrid_soil_levels = {sl}", t); open("namelist.input","w").write(t)'
+          python3 -c 'import glob, re, netCDF4; ds=netCDF4.Dataset(sorted(glob.glob("met_em.d01.*.nc"))[0]); ml=len(ds.dimensions["num_metgrid_levels"]); sl=int(getattr(ds, "NUM_METGRID_SOIL_LEVELS", 0)); print("met_em ->", ml, sl); t=open("namelist.input").read(); t=re.sub(r"num_metgrid_levels\s*=\s*\d+", f"num_metgrid_levels = {ml}", t); t=re.sub(r"num_metgrid_soil_levels\s*=\s*\d+", f"num_metgrid_soil_levels = {sl}", t); open("namelist.input","w").write(t)'
           mpirun --allow-run-as-root --oversubscribe -np 4 ./real.exe || { tail -n 50 rsl.error.0000; exit 1; }
           mpirun --allow-run-as-root --oversubscribe -np 4 ./wrf.exe || { tail -n 50 rsl.error.0000; exit 1; }
 

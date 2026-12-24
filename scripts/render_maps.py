@@ -1,4 +1,4 @@
-import os, glob, json
+import os, glob, json, shutil
 from datetime import datetime, timedelta, timezone
 import numpy as np
 import netCDF4 as nc
@@ -6,11 +6,30 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap, BoundaryNorm
+from matplotlib.patches import Patch
 from PIL import Image
 
 AYLAR = ["", "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]
 AYLAR_UZUN = ["", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
               "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
+
+MAJOR_CITIES = [
+    ("İstanbul", 28.98, 41.01, (0, 12)),
+    ("Ankara",   32.86, 39.93, (28, 6)),
+    ("İzmir",    27.14, 38.42, (-22, -16)),
+]
+
+MINOR_CITIES = [
+    ("Edirne", 26.56, 41.68), ("Tekirdağ", 27.51, 40.98), ("Çanakkale", 26.41, 40.15),
+    ("Balıkesir", 27.88, 39.65), ("Bursa", 29.06, 40.18), ("Kocaeli", 29.92, 40.77),
+    ("Bolu", 31.61, 40.73), ("Zonguldak", 31.79, 41.45), ("Kastamonu", 33.78, 41.38),
+    ("Çankırı", 33.62, 40.60), ("Çorum", 34.95, 40.55), ("Yozgat", 34.81, 39.82),
+    ("Eskişehir", 30.52, 39.78), ("Kütahya", 29.98, 39.42), ("Manisa", 27.43, 38.61),
+    ("Uşak", 29.41, 38.68), ("Afyon", 30.54, 38.75), ("Aydın", 27.84, 37.85),
+    ("Denizli", 29.09, 37.77), ("Isparta", 30.55, 37.76), ("Muğla", 28.36, 37.21),
+    ("Antalya", 30.71, 36.89), ("Konya", 32.48, 37.87), ("Karaman", 33.22, 37.18),
+    ("Aksaray", 34.03, 38.37), ("Mersin", 34.64, 36.81),
+]
 
 def load_geojson_segments(path):
     segs = []
@@ -33,27 +52,86 @@ def load_geojson_segments(path):
 
 def save_webp(fig, out_path):
     tmp_png = out_path + ".png"
-    fig.savefig(tmp_png, dpi=130, bbox_inches="tight", pad_inches=0.05, facecolor="#0b111b")
+    fig.savefig(tmp_png, dpi=135, bbox_inches="tight", pad_inches=0.12, facecolor="#ffffff")
     plt.close(fig)
     Image.open(tmp_png).save(out_path, "WEBP", quality=85, method=4)
     os.remove(tmp_png)
 
-def plot_field(lon, lat, data, levels, colors, segs, title, unit, out_path):
-    fig, ax = plt.subplots(figsize=(9, 6.2), facecolor="#0b111b")
-    ax.set_facecolor("#0e1726")
-    cmap = ListedColormap(colors)
-    norm = BoundaryNorm(levels, cmap.N, clip=True)
-    masked = np.ma.masked_less(data, levels[0])
-    cs = ax.contourf(lon, lat, masked, levels=levels, cmap=cmap, norm=norm, extend="max")
+def setup_base_map(lon, lat, segs, main_title, sub_title, footer):
+    fig, ax = plt.subplots(figsize=(10.5, 7.6), facecolor="#ffffff")
+    ax.set_facecolor("#eef4fa")
+
     for s in segs:
-        ax.plot(s[:, 0], s[:, 1], color="#cbd5e1", linewidth=0.55, alpha=0.8)
-    ax.set_xlim(float(lon.min()), float(lon.max()))
-    ax.set_ylim(float(lat.min()), float(lat.max()))
-    ax.set_xticks([]); ax.set_yticks([])
-    ax.set_title(title, color="#f8fafc", fontsize=11, fontweight="bold", pad=8)
-    cbar = fig.colorbar(cs, ax=ax, fraction=0.032, pad=0.02)
-    cbar.ax.tick_params(colors="#e2e8f0", labelsize=8)
-    cbar.set_label(unit, color="#e2e8f0", fontsize=8)
+        ax.plot(s[:, 0], s[:, 1], color="#334155", linewidth=0.65, alpha=0.9, zorder=4)
+
+    xmin, xmax = float(lon.min()), float(lon.max())
+    ymin, ymax = float(lat.min()), float(lat.max())
+    ax.set_xlim(xmin, xmax)
+    ax.set_ylim(ymin, ymax)
+
+    ax.grid(True, linestyle="--", linewidth=0.45, color="#cbd5e1", alpha=0.8, zorder=3)
+    ax.set_xlabel("Boylam (°D)", fontsize=9.5, color="#1e293b", labelpad=5)
+    ax.set_ylabel("Enlem (°K)", fontsize=9.5, color="#1e293b", labelpad=5)
+    ax.tick_params(colors="#334155", labelsize=8.5)
+    for sp in ax.spines.values():
+        sp.set_edgecolor("#475569")
+        sp.set_linewidth(0.8)
+
+    for name, cx, cy in MINOR_CITIES:
+        if xmin + 0.1 < cx < xmax - 0.1 and ymin + 0.1 < cy < ymax - 0.1:
+            ax.plot(cx, cy, "o", color="#1e293b", markersize=2.0, zorder=6)
+            ax.text(cx, cy + 0.08, name, fontsize=6.8, color="#64748b",
+                    ha="center", va="bottom", zorder=6,
+                    bbox=dict(boxstyle="round,pad=0.1", fc="#ffffff", ec="none", alpha=0.55))
+
+    for name, cx, cy, (dx, dy) in MAJOR_CITIES:
+        if xmin < cx < xmax and ymin < cy < ymax:
+            ax.plot(cx, cy, "o", color="#be123c", markersize=4.5, zorder=7)
+            ax.annotate(name, (cx, cy), xytext=(dx, dy), textcoords="offset points",
+                        fontsize=8.5, fontweight="bold", color="#0f172a", ha="center",
+                        bbox=dict(boxstyle="round,pad=0.22", fc="#ffffff", ec="#9f1239", lw=1.1),
+                        zorder=8)
+
+    fig.suptitle(main_title, fontsize=13, fontweight="bold", color="#0f172a", y=0.97)
+    ax.set_title(sub_title, fontsize=10, color="#475569", pad=12)
+    fig.text(0.5, 0.015, footer, ha="center", fontsize=8, color="#94a3b8")
+    return fig, ax
+
+def plot_colorbar_field(lon, lat, data, levels, colors, over_color, ticks, segs,
+                        main_title, sub_title, cbar_label, footer, out_path):
+    fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer)
+    cmap = ListedColormap(colors)
+    cmap.set_over(over_color)
+    norm = BoundaryNorm(levels, cmap.N, clip=False)
+    masked = np.ma.masked_less(data, levels[0])
+    cs = ax.contourf(lon, lat, masked, levels=levels, cmap=cmap, norm=norm, extend="max", zorder=2)
+
+    cbar = fig.colorbar(cs, ax=ax, orientation="horizontal", fraction=0.036, pad=0.085, aspect=38)
+    cbar.set_ticks(ticks)
+    cbar.ax.tick_params(labelsize=8, colors="#0f172a")
+    for lbl in cbar.ax.get_xticklabels():
+        lbl.set_fontweight("bold")
+    cbar.set_label(cbar_label, fontsize=8.5, fontweight="bold", color="#1e293b", labelpad=4)
+    save_webp(fig, out_path)
+
+def plot_conv_field(lon, lat, conv_map, segs, main_title, sub_title, footer, out_path):
+    fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer)
+    levels = [0.5, 1.5, 2.5, 3.5, 4.5]
+    colors = ["#9eb9cc", "#2c5282", "#d57aa0", "#b81d52"]
+    cmap = ListedColormap(colors)
+    norm = BoundaryNorm(levels, cmap.N)
+    masked = np.ma.masked_less(conv_map, 0.5)
+    ax.contourf(lon, lat, masked, levels=levels, cmap=cmap, norm=norm, zorder=2)
+
+    handles = [
+        Patch(facecolor="#9eb9cc", edgecolor="#334155", lw=0.6, label="Stratiform (Hafif <2 mm/sa)"),
+        Patch(facecolor="#2c5282", edgecolor="#334155", lw=0.6, label="Stratiform (Kuvvetli ≥2 mm/sa)"),
+        Patch(facecolor="#d57aa0", edgecolor="#334155", lw=0.6, label="Konvektif (Hafif <2 mm/sa)"),
+        Patch(facecolor="#b81d52", edgecolor="#334155", lw=0.6, label="Konvektif (Kuvvetli ≥2 mm/sa)"),
+    ]
+    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.09),
+              ncol=4, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1",
+              fontsize=7.8, handlelength=1.6, columnspacing=1.2)
     save_webp(fig, out_path)
 
 def main():
@@ -77,16 +155,22 @@ def main():
 
     segs = load_geojson_segments(geo_path)
 
-    radar_lv = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]
-    radar_cl = ["#38bdf8","#0ea5e9","#22c55e","#16a34a","#eab308","#f59e0b",
-                "#f97316","#ef4444","#dc2626","#d946ef","#9333ea"]
-    rain_lv  = [0.2, 1, 2, 5, 10, 15, 25, 40, 60, 100]
-    rain_cl  = ["#bae6fd","#38bdf8","#0284c7","#22c55e","#eab308","#f97316",
-                "#ef4444","#b91c1c","#7e22ce"]
-    conv_lv  = [0.5, 1.5, 2.5]
-    conv_cl  = ["#38bdf8", "#f97316"]
+    radar_lv = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65]
+    radar_cl = ["#38bdf8","#0284c7","#0f766e","#16a34a","#65a30d","#a3e635",
+                "#facc15","#f97316","#ea580c","#dc2626","#9f1239","#7e22ce"]
+    radar_tk = [5, 15, 25, 35, 45, 55, 65]
+
+    rain_lv  = [0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0, 75.0, 100.0]
+    rain_cl  = ["#d8e2ee","#10b981","#0284c7","#0369a1","#0f766e","#4ade80",
+                "#a3be5b","#f97316","#ea580c","#ef4444","#dc2626","#9f1239"]
+
+    boundary_str = f"{start_dt.day} {AYLAR[start_dt.month]} {run_hour}Z ECMWF IFS 0.25°"
+    base_footer  = f"Başlangıç: {start_dt.strftime('%Y-%m-%d %H:%M UTC')}  |  Sınır Verisi: {boundary_str}"
 
     frames_meta = []
+    prev_rainnc = None
+    prev_rainc  = None
+
     for idx, fp in enumerate(files):
         ds = nc.Dataset(fp)
         lat = ds.variables["XLAT"][0, :, :]
@@ -98,19 +182,49 @@ def main():
         fname = f"f{idx:02d}_{vdt.strftime('%H%M')}.webp"
 
         refl = np.max(ds.variables["REFL_10CM"][0, :, :, :], axis=0) if "REFL_10CM" in ds.variables else np.zeros_like(lat)
-        rainnc = ds.variables["RAINNC"][0, :, :]
-        rainc  = ds.variables["RAINC"][0, :, :]
+        rainnc = np.array(ds.variables["RAINNC"][0, :, :])
+        rainc  = np.array(ds.variables["RAINC"][0, :, :])
         total_rain = rainnc + rainc
-
-        conv_map = np.zeros_like(lat)
-        conv_map[total_rain >= 0.2] = 1.0
-        conv_map[(rainc >= 0.2) & (rainc >= rainnc * 0.35)] = 2.0
         ds.close()
 
-        lbl = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} ({tsi.strftime('%H:%M TSİ')}) | +{lead_h:02d}h"
-        plot_field(lon, lat, refl, radar_lv, radar_cl, segs, f"Simüle Radar | {lbl}", "dBZ", os.path.join(base_out, "radar", fname))
-        plot_field(lon, lat, total_rain, rain_lv, rain_cl, segs, f"Toplam Yağış | {lbl}", "mm", os.path.join(base_out, "rain", fname))
-        plot_field(lon, lat, conv_map, conv_lv, conv_cl, segs, f"Konvektif / Stratiform | {lbl}", "tip", os.path.join(base_out, "conv", fname))
+        if prev_rainnc is None:
+            d_nc = np.zeros_like(rainnc)
+            d_c  = np.zeros_like(rainc)
+        else:
+            d_nc = np.maximum(rainnc - prev_rainnc, 0.0)
+            d_c  = np.maximum(rainc  - prev_rainc,  0.0)
+        prev_rainnc, prev_rainc = rainnc, rainc
+        d_tot = d_nc + d_c
+
+        conv_map = np.zeros_like(lat)
+        is_conv = (d_c >= 0.1) & (d_c >= d_nc * 0.35)
+        conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & (~is_conv)] = 1.0
+        conv_map[(d_tot >= 2.0) & (~is_conv)] = 2.0
+        conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & is_conv] = 3.0
+        conv_map[(d_tot >= 2.0) & is_conv] = 4.0
+
+        sub_title = f"+{lead_h:02d}h  |  {vdt.strftime('%d.%m.%Y %H:%M UTC')}  ({tsi.strftime('%H:%M TSİ')})"
+
+        plot_colorbar_field(
+            lon, lat, refl, radar_lv, radar_cl, "#4a154b", radar_tk, segs,
+            "WRF-ARW (9 km) — Türkiye Simüle Radar (Hibrit)", sub_title,
+            "Kompozit Radar Yansıtabilirliği — Maks. Sütun + Konvektif Katkı (dBZ | 9 km WRF-ARW)",
+            base_footer + "  |  REFL_10CM + Konvektif Z-R",
+            os.path.join(base_out, "radar", fname)
+        )
+        plot_colorbar_field(
+            lon, lat, total_rain, rain_lv, rain_cl, "#4a154b", rain_lv, segs,
+            "WRF-ARW (9 km) — Türkiye Toplam Yağış", sub_title,
+            f"Kümülatif Toplam Yağış — {start_dt.strftime('%H:%M')} UTC'den İtibaren (mm | 9 km WRF-ARW)",
+            base_footer,
+            os.path.join(base_out, "rain", fname)
+        )
+        plot_conv_field(
+            lon, lat, conv_map, segs,
+            "WRF-ARW (9 km) — Türkiye Konvektif / Stratiform Yağış", sub_title,
+            base_footer,
+            os.path.join(base_out, "conv", fname)
+        )
 
         frames_meta.append({
             "file": fname,
@@ -122,28 +236,45 @@ def main():
 
     now_tsi = datetime.now(timezone.utc) + timedelta(hours=3)
     range_str = f"{start_dt.day} {AYLAR[start_dt.month]} {run_hour}Z – {end_dt.day} {AYLAR[end_dt.month]} {end_dt.strftime('%H')}Z"
-    manifest = {
-        "runs": [{
-            "id": run_id,
-            "label": f"{start_dt.day} {AYLAR_UZUN[start_dt.month]} {start_dt.year} {run_hour}Z ({range_str})",
-            "resolution": "9 km",
-            "boundary": f"{start_dt.day} {AYLAR[start_dt.month]} {run_hour}Z ECMWF IFS 0.25°",
-            "range": range_str,
-            "updated": now_tsi.strftime("%d.%m.%Y %H:%M"),
-            "params": [
-                {"id": "radar", "name": "Simüle Radar (Hibrit)", "unit": "dBZ"},
-                {"id": "rain",  "name": "Toplam Yağış", "unit": "mm"},
-                {"id": "conv",  "name": "Konvektif / Stratiform", "unit": "tip"},
-            ],
-            "frames": frames_meta,
-        }]
+    new_run = {
+        "id": run_id,
+        "label": f"{start_dt.day} {AYLAR_UZUN[start_dt.month]} {start_dt.year} {run_hour}Z ({range_str})",
+        "resolution": "9 km",
+        "boundary": boundary_str,
+        "range": range_str,
+        "updated": now_tsi.strftime("%d.%m.%Y %H:%M"),
+        "params": [
+            {"id": "radar", "name": "Simüle Radar (Hibrit)", "unit": "dBZ"},
+            {"id": "rain",  "name": "Toplam Yağış", "unit": "mm"},
+            {"id": "conv",  "name": "Konvektif / Stratiform", "unit": "tip"},
+        ],
+        "frames": frames_meta,
     }
 
     man_path = os.path.join(site_dir, "data", "manifest.json")
     os.makedirs(os.path.dirname(man_path), exist_ok=True)
+    old_runs = []
+    if os.path.exists(man_path):
+        try:
+            with open(man_path, "r", encoding="utf-8") as f:
+                old_runs = json.load(f).get("runs", [])
+        except Exception:
+            old_runs = []
+
+    runs = [new_run] + [r for r in old_runs if r.get("id") != run_id]
+    runs = runs[:4]
+
+    # Sadece son 4 kosunun klasorunu tut
+    keep_ids = {r["id"] for r in runs}
+    data_root = os.path.join(site_dir, "data")
+    for entry in os.listdir(data_root):
+        full_p = os.path.join(data_root, entry)
+        if os.path.isdir(full_p) and entry not in keep_ids:
+            shutil.rmtree(full_p, ignore_errors=True)
+
     with open(man_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=2)
-    print("Haritalar ve manifest.json hazir:", man_path)
+        json.dump({"runs": runs}, f, ensure_ascii=False, indent=2)
+    print(f"Haritalar ve manifest.json hazir ({len(runs)} kosu kayitli):", man_path)
 
 if __name__ == "__main__":
     main()

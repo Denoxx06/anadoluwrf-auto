@@ -120,12 +120,26 @@ jobs:
           mpirun --allow-run-as-root --oversubscribe -np 4 ./real.exe || { tail -n 50 rsl.error.0000; exit 1; }
           mpirun --allow-run-as-root --oversubscribe -np 4 ./wrf.exe || { tail -n 50 rsl.error.0000; exit 1; }
 
+      - name: Onceki kosulari yukle (site/data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/data
+          key: site-data-${{ github.run_id }}
+          restore-keys: |
+            site-data-
+
       - name: Haritalari ve manifest.json olustur
         env:
           WRF_DIR: /home/runner/wrf_bin/WRF/run
           SITE_DIR: site
           GEOJSON_PATH: config/tr_iller.geojson
         run: python3 scripts/render_maps.py
+
+      - name: Son 4 kosuyu onbellege kaydet
+        uses: actions/cache/save@v4
+        with:
+          path: site/data
+          key: site-data-${{ github.run_id }}
 
       - name: anadoluwrf.org (Cloudflare) uzerine yayinla
         uses: cloudflare/wrangler-action@v3

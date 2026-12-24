@@ -1,0 +1,110 @@
+name: AnadoluWRF 00Z-12Z Auto Run
+
+on:
+  schedule:
+    - cron: '50 7 * * *'   # 00Z run (10:50 TSI)
+    - cron: '50 19 * * *'  # 12Z run (22:50 TSI)
+  workflow_dispatch:
+    inputs:
+      run_date:
+        description: 'Tarih (YYYYMMDD, bos birakirsan bugun)'
+        required: false
+      run_hour:
+        description: 'Run saati (00 veya 12)'
+        required: false
+
+jobs:
+  run-wrf:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - name: Depoyu cek
+        uses: actions/checkout@v4
+
+      - name: Run tarih ve saatini belirle
+        id: runinfo
+        run: |
+          if [ -n "${{ github.event.inputs.run_date }}" ]; then
+            RUN_DATE="${{ github.event.inputs.run_date }}"
+          else
+            RUN_DATE=$(date -u +%Y%m%d)
+          fi
+          if [ -n "${{ github.event.inputs.run_hour }}" ]; then
+            RUN_HOUR="${{ github.event.inputs.run_hour }}"
+          else
+            H=$(date -u +%H)
+            if [ "$H" -lt 15 ]; then RUN_HOUR="00"; else RUN_HOUR="12"; fi
+          fi
+          echo "RUN_DATE=$RUN_DATE" >> $GITHUB_ENV
+          echo "RUN_HOUR=$RUN_HOUR" >> $GITHUB_ENV
+          echo "Calisacak run: ${RUN_DATE} ${RUN_HOUR}Z"
+
+      - name: Sistem ve Python paketlerini kur
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libeccodes-tools libnetcdf-dev libnetcdff-dev openmpi-bin libopenmpi-dev python3-pip
+          pip3 install -q ecmwf-opendata netCDF4 numpy matplotlib pillow
+
+      - name: WRF-WPS onbellegini yukle
+        id: cache-wrf
+        uses: actions/cache@v4
+        with:
+          path: ~/wrf_bin
+          key: wrf-wps-v4.6-ubuntu22
+
+      - name: WRF & WPS ilk kurulum (yalnizca ilk seferde, sonra onbellekten 10 sn)
+        if: steps.cache-wrf.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y -qq gfortran gcc g++ m4 csh tcsh libpng-dev zlib1g-dev libjasper-dev
+          mkdir -p ~/wrf_bin && cd ~/wrf_bin
+          git clone --depth 1 --branch v4.6.0 https://github.com/wrf-model/WRF.git
+          cd WRF
+          export NETCDF=/usr
+          export JASPERLIB=/usr/lib/x86_64-linux-gnu
+          export JASPERINC=/usr/include
+          printf "34\n1\n" | ./configure
+          ./compile -j 4 em_real
+          cd ~/wrf_bin
+          git clone --depth 1 --branch v4.6.0 https://github.com/wrf-model/WPS.git
+          cd WPS
+          export WRF_DIR=~/wrf_bin/WRF
+          printf "1\n" | ./configure
+          ./compile
+
+      - name: ECMWF IFS 0.25 verisini indir (0-24h)
+        run: python3 scripts/fetch_ecmwf.py
+
+      - name: WPS (ungrib + metgrid) calistir
+        run: |
+          cd ~/wrf_bin/WPS
+          cp "$GITHUB_WORKSPACE/config/geo_em.d01.nc" .
+          cp "$GITHUB_WORKSPACE/config/namelist.wps" .
+          cp "$GITHUB_WORKSPACE/config/namelist.input" ~/wrf_bin/WRF/run/
+          python3 "$GITHUB_WORKSPACE/scripts/update_namelists.py"
+          ln -sf ungrib/Variable_Tables/Vtable.ECMWF Vtable
+          ./link_grib.csh "$GITHUB_WORKSPACE/ecmwf_data/ifs_"
+          ./ungrib.exe
+          ./metgrid.exe
+
+      - name: WRF (real + wrf) calistir
+        run: |
+          cd ~/wrf_bin/WRF/run
+          ln -sf ~/wrf_bin/WPS/met_em.d01.* .
+          cp "$GITHUB_WORKSPACE/config/namelist.wps" .
+          python3 "$GITHUB_WORKSPACE/scripts/update_namelists.py"
+          mpirun --allow-run-as-root --oversubscribe -np 4 ./real.exe
+          mpirun --allow-run-as-root --oversubscribe -np 4 ./wrf.exe
+
+      - name: Haritalari ve manifest.json olustur
+        env:
+          WRF_DIR: /home/runner/wrf_bin/WRF/run
+          SITE_DIR: site
+          GEOJSON_PATH: config/tr_iller.geojson
+        run: python3 scripts/render_maps.py
+
+      - name: anadoluwrf.org (Cloudflare) uzerine yayinla
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy

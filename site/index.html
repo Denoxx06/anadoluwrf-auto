@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Batı WRF — Model Görüntüleyici</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-hover: #334155;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .badge {
+      background: var(--accent-dark);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      letter-spacing: 0.4px;
+    }
+    .brand h1 { font-size: 18px; font-weight: 700; }
+    .run-box { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+    select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .layout { flex: 1; display: grid; grid-template-columns: 240px 1fr; min-height: 0; }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sec-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin: 4px 8px 6px;
+      font-weight: 700;
+    }
+    .param-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      color: var(--text);
+      border: 1px solid transparent;
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .param-btn:hover { background: var(--panel-hover); }
+    .param-btn.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    .param-unit { font-size: 11px; color: var(--muted); }
+    .info-card {
+      margin-top: auto;
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    main { display: flex; flex-direction: column; padding: 14px 18px; gap: 12px; min-width: 0; }
+    .stage {
+      flex: 1;
+      background: #ffffff;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      min-height: 460px;
+    }
+    .stage img { max-width: 100%; max-height: 76vh; width: auto; height: auto; display: block; user-select: none; }
+    .status-msg { color: #475569; font-size: 14px; padding: 20px; text-align: center; }
+    .controls {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ctrl-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .btn-group { display: flex; align-items: center; gap: 6px; }
+    .ctrl-btn {
+      background: var(--panel-hover);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .ctrl-btn:hover { background: #475569; }
+    .ctrl-btn.primary { background: var(--accent-dark); border-color: var(--accent); color: #fff; min-width: 92px; }
+    .time-readout { font-size: 14px; font-weight: 600; color: var(--accent); }
+    .slider-row { display: flex; align-items: center; gap: 12px; }
+    input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+    .step-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+    .pill {
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 4px 8px;
+      border-radius: 5px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .pill.active { background: var(--accent-dark); color: #fff; border-color: var(--accent); font-weight: 600; }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { border-right: none; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; }
+      .sec-title, .info-card { display: none; }
+      .param-btn { width: auto; flex: 1 1 140px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Batı WRF</h1>
+      <span class="badge" id="domainBadge">9 km</span>
+    </div>
+    <div class="run-box">
+      <label for="runSelect">Koşu (Run):</label>
+      <select id="runSelect"></select>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="sec-title">Parametreler</div>
+      <div id="paramList"></div>
+      <div class="info-card" id="runMeta">Yükleniyor...</div>
+    </aside>
+
+    <main>
+      <div class="stage">
+        <img id="mapImg" alt="WRF Harita" style="display:none;" />
+        <div class="status-msg" id="statusMsg">Harita yükleniyor...</div>
+      </div>
+
+      <div class="controls">
+        <div class="ctrl-top">
+          <div class="btn-group">
+            <button class="ctrl-btn" id="prevBtn" title="Önceki saat (Sol ok)">◀</button>
+            <button class="ctrl-btn primary" id="playBtn" title="Oynat / Durdur (Boşluk)">▶ Oynat</button>
+            <button class="ctrl-btn" id="nextBtn" title="Sonraki saat (Sağ ok)">▶</button>
+            <select id="speedSelect" title="Animasyon hızı">
+              <option value="950">Yavaş</option>
+              <option value="650" selected>Normal</option>
+              <option value="350">Hızlı</option>
+            </select>
+          </div>
+          <div class="time-readout" id="timeReadout">—</div>
+        </div>
+
+        <div class="slider-row">
+          <input type="range" id="timeSlider" min="0" max="0" value="0" />
+        </div>
+        <div class="step-pills" id="stepPills"></div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    let manifest = null, currentRun = null, currentParam = null, currentIdx = 0, timer = null;
+    const cache = new Map();
+
+    const runSelect = document.getElementById("runSelect");
+    const paramList = document.getElementById("paramList");
+    const domainBadge = document.getElementById("domainBadge");
+    const runMeta = document.getElementById("runMeta");
+    const mapImg = document.getElementById("mapImg");
+    const statusMsg = document.getElementById("statusMsg");
+    const timeSlider = document.getElementById("timeSlider");
+    const timeReadout = document.getElementById("timeReadout");
+    const stepPills = document.getElementById("stepPills");
+    const playBtn = document.getElementById("playBtn");
+    const speedSelect = document.getElementById("speedSelect");
+
+    function stopPlay() {
+      if (timer) { clearInterval(timer); timer = null; }
+      playBtn.textContent = "▶ Oynat";
+    }
+    function startPlay() {
+      if (!currentRun || currentRun.frames.length < 2) return;
+      stopPlay();
+      playBtn.textContent = "⏸ Durdur";
+      timer = setInterval(() => {
+        currentIdx = (currentIdx + 1) % currentRun.frames.length;
+        renderFrame();
+      }, Number(speedSelect.value));
+    }
+    function preloadParamFrames() {
+      if (!currentRun || !currentParam) return;
+      currentRun.frames.forEach((f) => {
+        const url = `data/${currentRun.id}/${currentParam.id}/${f.file}`;
+        if (!cache.has(url)) { const im = new Image(); im.src = url; cache.set(url, im); }
+      });
+    }
+    function renderFrame() {
+      if (!currentRun || !currentParam || !currentRun.frames.length) return;
+      const f = currentRun.frames[currentIdx];
+      mapImg.src = `data/${currentRun.id}/${currentParam.id}/${f.file}`;
+      mapImg.style.display = "block";
+      statusMsg.style.display = "none";
+      timeSlider.value = currentIdx;
+      timeReadout.textContent = `${f.lead}  |  ${f.utc}  (${f.tsi})`;
+      document.querySelectorAll(".pill").forEach((el, i) => el.classList.toggle("active", i === currentIdx));
+    }
+    function selectParam(paramObj) {
+      currentParam = paramObj;
+      document.querySelectorAll(".param-btn").forEach((el) => el.classList.toggle("active", el.dataset.id === paramObj.id));
+      preloadParamFrames();
+      renderFrame();
+    }
+    function selectRun(runObj) {
+      stopPlay();
+      currentRun = runObj;
+      currentIdx = 0;
+      domainBadge.textContent = runObj.resolution || "9 km";
+      runMeta.innerHTML =
+        `<b>Sınır Verisi:</b> ${runObj.boundary}<br>` +
+        `<b>Aralık:</b> ${runObj.range}<br>` +
+        `<b>Güncelleme:</b> ${runObj.updated}<br>` +
+        `<span style="font-size:11px;">Kısayol: ←/→ saat, Boşluk oynat</span>`;
+      paramList.innerHTML = "";
+      runObj.params.forEach((p) => {
+        const btn = document.createElement("button");
+        btn.className = "param-btn";
+        btn.dataset.id = p.id;
+        btn.innerHTML = `<span>${p.name}</span><span class="param-unit">${p.unit}</span>`;
+        btn.onclick = () => selectParam(p);
+        paramList.appendChild(btn);
+      });
+      timeSlider.max = Math.max(0, runObj.frames.length - 1);
+      stepPills.innerHTML = "";
+      runObj.frames.forEach((f, idx) => {
+        const pill = document.createElement("button");
+        pill.className = "pill";
+        pill.textContent = f.short;
+        pill.onclick = () => { stopPlay(); currentIdx = idx; renderFrame(); };
+        stepPills.appendChild(pill);
+      });
+      const keep = currentParam && runObj.params.find((p) => p.id === currentParam.id);
+      selectParam(keep || runObj.params[0]);
+    }
+
+    document.getElementById("prevBtn").onclick = () => { stopPlay(); if (!currentRun) return; currentIdx = (currentIdx - 1 + currentRun.frames.length) % currentRun.frames.length; renderFrame(); };
+    document.getElementById("nextBtn").onclick = () => { stopPlay(); if (!currentRun) return; currentIdx = (currentIdx + 1) % currentRun.frames.length; renderFrame(); };
+    playBtn.onclick = () => (timer ? stopPlay() : startPlay());
+    speedSelect.onchange = () => { if (timer) startPlay(); };
+    timeSlider.oninput = (e) => { stopPlay(); currentIdx = Number(e.target.value); renderFrame(); };
+    runSelect.onchange = (e) => { const found = manifest.runs.find((r) => r.id === e.target.value); if (found) selectRun(found); };
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "ArrowRight") { e.preventDefault(); document.getElementById("nextBtn").click(); }
+      else if (e.code === "ArrowLeft") { e.preventDefault(); document.getElementById("prevBtn").click(); }
+      else if (e.code === "Space") { e.preventDefault(); playBtn.click(); }
+    });
+
+    fetch("data/manifest.json?v=" + Date.now())
+      .then((r) => { if (!r.ok) throw new Error("manifest.json bulunamadı"); return r.json(); })
+      .then((data) => {
+        manifest = data;
+        runSelect.innerHTML = "";
+        data.runs.forEach((r) => {
+          const opt = document.createElement("option");
+          opt.value = r.id; opt.textContent = r.label;
+          runSelect.appendChild(opt);
+        });
+        if (data.runs.length) selectRun(data.runs[0]);
+      })
+      .catch((err) => { statusMsg.textContent = "Veri yüklenemedi: " + err.message; });
+  </script>
+</body>
+</html>

@@ -79,8 +79,23 @@ jobs:
           path: ~/wrf_bin
           key: wrf-wps-v4.6-ubuntu22
 
+      - name: ECMWF veri onbellegini yukle
+        id: cache-ecmwf
+        uses: actions/cache/restore@v4
+        with:
+          path: ecmwf_data
+          key: ecmwf-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
+
       - name: ECMWF IFS 0.25 verisini indir (0-24h)
+        if: steps.cache-ecmwf.outputs.cache-hit != 'true'
         run: python3 scripts/fetch_ecmwf.py
+
+      - name: ECMWF veri onbellegini hemen kaydet
+        if: steps.cache-ecmwf.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ecmwf_data
+          key: ecmwf-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
 
       - name: WPS (ungrib + metgrid) calistir
         run: |

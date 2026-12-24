@@ -55,7 +55,7 @@ jobs:
       - name: WRF & WPS ilk kurulum (yalnizca ilk seferde, sonra onbellekten 10 sn)
         if: steps.cache-wrf.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get install -y -qq gfortran gcc g++ m4 csh tcsh libpng-dev zlib1g-dev libjasper-dev
+          sudo apt-get install -y -qq gfortran gcc g++ m4 csh tcsh libpng-dev zlib1g-dev
           mkdir -p ~/wrf_bin && cd ~/wrf_bin
           git clone --depth 1 --branch v4.6.0 https://github.com/wrf-model/WRF.git
           cd WRF
@@ -68,7 +68,7 @@ jobs:
           git clone --depth 1 --branch v4.6.0 https://github.com/wrf-model/WPS.git
           cd WPS
           export WRF_DIR=~/wrf_bin/WRF
-          printf "1\n" | ./configure
+          printf "1\n" | ./configure --build-grib2-libs
           ./compile
 
       - name: ECMWF IFS 0.25 verisini indir (0-24h)

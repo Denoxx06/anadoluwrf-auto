@@ -42,7 +42,7 @@ jobs:
       - name: Sistem ve Python paketlerini kur
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libeccodes-tools libnetcdf-dev libnetcdff-dev openmpi-bin libopenmpi-dev python3-pip
+          sudo apt-get install -y -qq libeccodes-tools libnetcdf-dev libnetcdff-dev openmpi-bin libopenmpi-dev csh python3-pip
           pip3 install -q ecmwf-opendata netCDF4 numpy matplotlib pillow
 
       - name: WRF-WPS onbellegini yukle

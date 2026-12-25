@@ -5,7 +5,7 @@ import netCDF4 as nc
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.colors import ListedColormap, BoundaryNorm
+from matplotlib.colors import ListedColormap, BoundaryNorm, LinearSegmentedColormap
 from matplotlib.patches import Patch
 from PIL import Image
 
@@ -111,8 +111,13 @@ def save_webp(fig, out_path, facecolor="#ffffff"):
     Image.open(tmp_png).save(out_path, "WEBP", quality=85, method=4)
     os.remove(tmp_png)
 
-# --- KONVEKTIF / STRATIFORM ICIN MEVCUT BEYAZ TEMA ---
-def setup_base_map(lon, lat, segs, main_title, sub_title, footer):
+def nearest_val(lon, lat, field, cx, cy):
+    dist2 = (lat - cy) ** 2 + (lon - cx) ** 2
+    iy, ix = np.unravel_index(np.argmin(dist2), dist2.shape)
+    return float(field[iy, ix])
+
+# --- KONVEKTIF / STRATIFORM ICIN BEYAZ TEMA ---
+def setup_base_map(lon, lat, segs, main_title, sub_title, footer, draw_cities=True):
     fig, ax = plt.subplots(figsize=(10.5, 7.6), facecolor="#ffffff")
     ax.set_facecolor("#eef4fa")
 
@@ -132,27 +137,28 @@ def setup_base_map(lon, lat, segs, main_title, sub_title, footer):
         sp.set_edgecolor("#475569")
         sp.set_linewidth(0.8)
 
-    for name, cx, cy in MINOR_CITIES:
-        if xmin + 0.1 < cx < xmax - 0.1 and ymin + 0.1 < cy < ymax - 0.1:
-            ax.plot(cx, cy, "o", color="#1e293b", markersize=2.0, zorder=6)
-            ax.text(cx, cy + 0.08, name, fontsize=6.8, color="#64748b",
-                    ha="center", va="bottom", zorder=6,
-                    bbox=dict(boxstyle="round,pad=0.1", fc="#ffffff", ec="none", alpha=0.55))
+    if draw_cities:
+        for name, cx, cy in MINOR_CITIES:
+            if xmin + 0.1 < cx < xmax - 0.1 and ymin + 0.1 < cy < ymax - 0.1:
+                ax.plot(cx, cy, "o", color="#1e293b", markersize=2.0, zorder=6)
+                ax.text(cx, cy + 0.08, name, fontsize=6.8, color="#64748b",
+                        ha="center", va="bottom", zorder=6,
+                        bbox=dict(boxstyle="round,pad=0.1", fc="#ffffff", ec="none", alpha=0.55))
 
-    for name, cx, cy, (dx, dy) in MAJOR_CITIES:
-        if xmin < cx < xmax and ymin < cy < ymax:
-            ax.plot(cx, cy, "o", color="#be123c", markersize=4.5, zorder=7)
-            ax.annotate(name, (cx, cy), xytext=(dx, dy), textcoords="offset points",
-                        fontsize=8.5, fontweight="bold", color="#0f172a", ha="center",
-                        bbox=dict(boxstyle="round,pad=0.22", fc="#ffffff", ec="#9f1239", lw=1.1),
-                        zorder=8)
+        for name, cx, cy, (dx, dy) in MAJOR_CITIES:
+            if xmin < cx < xmax and ymin < cy < ymax:
+                ax.plot(cx, cy, "o", color="#be123c", markersize=4.5, zorder=7)
+                ax.annotate(name, (cx, cy), xytext=(dx, dy), textcoords="offset points",
+                            fontsize=8.5, fontweight="bold", color="#0f172a", ha="center",
+                            bbox=dict(boxstyle="round,pad=0.22", fc="#ffffff", ec="#9f1239", lw=1.1),
+                            zorder=8)
 
     fig.suptitle(main_title, fontsize=13, fontweight="bold", color="#0f172a", y=0.97)
     ax.set_title(sub_title, fontsize=10, color="#475569", pad=12)
     fig.text(0.5, 0.015, footer, ha="center", fontsize=8, color="#94a3b8")
     return fig, ax
 
-# --- RADAR VE TOPLAM YAGIS ICIN KOYU TEMA ---
+# --- RADAR, TOPLAM YAGIS VE KAR ICIN KOYU TEMA ---
 def plot_colorbar_field(lon, lat, data, levels, colors, over_color, ticks, segs,
                         title_text, cbar_label, out_path):
     bg_outer = "#0b0f19"
@@ -208,6 +214,120 @@ def plot_conv_field(lon, lat, conv_map, segs, main_title, sub_title, footer, out
               fontsize=7.8, handlelength=1.6, columnspacing=1.2)
     save_webp(fig, out_path, facecolor="#ffffff")
 
+# --- 10m RUZGAR VE ANI RUZGAR / HAMLE HARITASI ---
+def plot_wind_field(lon, lat, speed_kmh, u10, v10, vmax, cbar_label, segs,
+                    main_title, sub_title, footer, out_path):
+    fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer, draw_cities=False)
+    wind_colors = [
+        "#ffffff", "#e0f2fe", "#7dd3fc", "#38bdf8", "#06b6d4",
+        "#10b981", "#84cc16", "#facc15", "#f97316", "#ef4444", "#a855f7", "#4c1d95"
+    ]
+    cmap = LinearSegmentedColormap.from_list("wrf_wind", wind_colors, N=256)
+    levels = np.linspace(0, vmax, 25)
+    cs = ax.contourf(lon, lat, speed_kmh, levels=levels, cmap=cmap, extend="max", zorder=2)
+
+    step = max(3, min(lon.shape) // 26)
+    ax.quiver(lon[::step, ::step], lat[::step, ::step],
+              u10[::step, ::step], v10[::step, ::step],
+              color="#334155", alpha=0.55, scale=220, width=0.0022,
+              headwidth=3.5, headlength=4.5, zorder=5)
+
+    xmin, xmax = float(lon.min()), float(lon.max())
+    ymin, ymax = float(lat.min()), float(lat.max())
+
+    for name, cx, cy in MINOR_CITIES:
+        if xmin + 0.1 < cx < xmax - 0.1 and ymin + 0.1 < cy < ymax - 0.1:
+            val = int(round(nearest_val(lon, lat, speed_kmh, cx, cy)))
+            ax.plot(cx, cy, "o", color="#1e293b", markersize=2.0, zorder=6)
+            ax.text(cx, cy + 0.08, f"{name}\n{val} km/s", fontsize=6.4, color="#1e293b",
+                    ha="center", va="bottom", zorder=6,
+                    bbox=dict(boxstyle="round,pad=0.14", fc="#ffffff", ec="#cbd5e1", lw=0.5, alpha=0.82))
+
+    for name, cx, cy, (dx, dy) in MAJOR_CITIES:
+        if xmin < cx < xmax and ymin < cy < ymax:
+            val = int(round(nearest_val(lon, lat, speed_kmh, cx, cy)))
+            ax.plot(cx, cy, "o", color="#be123c", markersize=4.5, zorder=7)
+            ax.annotate(f"{name}\n{val} km/s", (cx, cy), xytext=(dx, dy), textcoords="offset points",
+                        fontsize=8.0, fontweight="bold", color="#0f172a", ha="center",
+                        bbox=dict(boxstyle="round,pad=0.22", fc="#ffffff", ec="#9f1239", lw=1.1),
+                        zorder=8)
+
+    cbar = fig.colorbar(cs, ax=ax, orientation="horizontal", fraction=0.038, pad=0.08, aspect=34)
+    cbar.set_ticks(np.arange(0, vmax + 1, 10))
+    cbar.ax.tick_params(labelsize=8.5, colors="#1e293b")
+    cbar.set_label(cbar_label, fontsize=8.8, color="#1e293b", labelpad=5)
+    save_webp(fig, out_path, facecolor="#ffffff")
+
+# --- HAVA KIRLILIGI BIRIKIM RISKI HARITASI (0-100 INDEKS) ---
+def compute_aqi_risk(pblh, wind_kmh, inv_c, rh2, d_tot):
+    # PBLH (dusuk sinir tabakasi = yuksek birikim)
+    s_pbl = np.clip((1200.0 - pblh) / 1000.0, 0.0, 1.0) * 35.0
+    # 10m Ruzgar (durgun hava = yuksek birikim)
+    s_wnd = np.clip((25.0 - wind_kmh) / 22.0, 0.0, 1.0) * 30.0
+    # 0-500m Sicaklik Inversiyonu (pozitif terselme = yuksek birikim)
+    s_inv = np.clip((inv_c + 1.0) / 4.0, 0.0, 1.0) * 20.0
+    # Bagil Nem (yuksek nem = sis/pus tutunumu)
+    s_rh  = np.clip((rh2 - 50.0) / 45.0, 0.0, 1.0) * 15.0
+    # Yagis Yikamasi (saatlik yagis arttikca risk duser)
+    wash  = np.clip(d_tot * 18.0, 0.0, 45.0)
+    return np.clip(s_pbl + s_wnd + s_inv + s_rh - wash, 0.0, 100.0)
+
+def aqi_short_label(val):
+    if val < 20: return "Temiz"
+    if val < 35: return "Az Risk"
+    if val < 55: return "Orta"
+    if val < 75: return "Yüksek"
+    if val < 90: return "Ç.Yüksek"
+    return "Kritik"
+
+def plot_aqi_field(lon, lat, aqi_map, inv_c, segs, main_title, sub_title, footer, out_path):
+    fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer, draw_cities=False)
+    levels = [0, 20, 35, 55, 75, 90, 100]
+    colors = ["#22c55e", "#a3e635", "#facc15", "#f97316", "#dc2626", "#7e22ce"]
+    cmap = ListedColormap(colors)
+    norm = BoundaryNorm(levels, cmap.N, clip=True)
+    cs = ax.contourf(lon, lat, aqi_map, levels=levels, cmap=cmap, norm=norm, zorder=2)
+
+    if inv_c is not None:
+        try:
+            ax.contour(lon, lat, inv_c, levels=[1.0], colors="#0f172a",
+                       linewidths=0.9, linestyles="--", zorder=5)
+        except Exception:
+            pass
+
+    xmin, xmax = float(lon.min()), float(lon.max())
+    ymin, ymax = float(lat.min()), float(lat.max())
+
+    for name, cx, cy in MINOR_CITIES:
+        if xmin + 0.1 < cx < xmax - 0.1 and ymin + 0.1 < cy < ymax - 0.1:
+            val = int(round(nearest_val(lon, lat, aqi_map, cx, cy)))
+            lbl = aqi_short_label(val)
+            ax.plot(cx, cy, "o", color="#1e293b", markersize=2.0, zorder=6)
+            ax.text(cx, cy + 0.08, f"{name}\n({lbl} | {val})", fontsize=6.2, color="#1e293b",
+                    ha="center", va="bottom", zorder=6,
+                    bbox=dict(boxstyle="round,pad=0.14", fc="#ffffff", ec="#94a3b8", lw=0.5, alpha=0.85))
+
+    for name, cx, cy, (dx, dy) in MAJOR_CITIES:
+        if xmin < cx < xmax and ymin < cy < ymax:
+            val = int(round(nearest_val(lon, lat, aqi_map, cx, cy)))
+            lbl = aqi_short_label(val)
+            ax.plot(cx, cy, "o", color="#be123c", markersize=4.5, zorder=7)
+            ax.annotate(f"{name}\n({lbl} | {val})", (cx, cy), xytext=(dx, dy), textcoords="offset points",
+                        fontsize=7.8, fontweight="bold", color="#0f172a", ha="center",
+                        bbox=dict(boxstyle="round,pad=0.22", fc="#ffffff", ec="#9f1239", lw=1.1),
+                        zorder=8)
+
+    cbar = fig.colorbar(cs, ax=ax, orientation="horizontal", fraction=0.038, pad=0.08, aspect=34)
+    cbar.set_ticks([10, 27.5, 45, 65, 82.5, 95])
+    cbar.set_ticklabels([
+        "Temiz\n(Düşük Risk)", "Az Riskli\n(İyi Dağılım)", "Orta\n(Sınırlı Dağılım)",
+        "Yüksek\n(Hassas Gruplar)", "Çok Yüksek\n(Kirlilik Birikimi)", "Kritik\n(Yoğun Terselme)"
+    ])
+    cbar.ax.tick_params(labelsize=7.5, colors="#1e293b")
+    cbar.set_label("Meteorolojik Kirlilik Birikim İndeksi (0–100  |  Siyah Kesikli: Güçlü İnversiyon ≥ +1.0°C)",
+                   fontsize=8.2, color="#1e293b", labelpad=5)
+    save_webp(fig, out_path, facecolor="#ffffff")
+
 def main():
     run_date = os.environ["RUN_DATE"]
     run_hour = os.environ["RUN_HOUR"]
@@ -224,7 +344,7 @@ def main():
     run_id   = f"{run_date}_{run_hour}z_00_24"
 
     base_out = os.path.join(site_dir, "data", run_id)
-    for p in ["radar", "rain", "conv"]:
+    for p in ["radar", "rain", "snow", "conv", "wind", "gust", "aqi"]:
         os.makedirs(os.path.join(base_out, p), exist_ok=True)
 
     segs = load_geojson_segments(geo_path)
@@ -239,6 +359,11 @@ def main():
                 "#f97316", "#ef4444", "#b91c1c", "#7e22ce"]
     rain_tk  = [2.0, 5.0, 10.0, 15.0, 25.0, 40.0, 60.0, 100.0]
 
+    snow_lv  = [0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 25.0, 40.0, 60.0]
+    snow_cl  = ["#e0f2fe", "#bae6fd", "#7dd3fc", "#38bdf8", "#3b82f6",
+                "#6366f1", "#8b5cf6", "#a855f7", "#d946ef"]
+    snow_tk  = [0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 25.0, 40.0, 60.0]
+
     boundary_str = f"{start_dt.day} {AYLAR[start_dt.month]} {run_hour}Z ECMWF IFS 0.25°"
     base_footer  = f"Başlangıç: {start_dt.strftime('%Y-%m-%d %H:%M UTC')}  |  Sınır Verisi: {boundary_str}"
 
@@ -252,7 +377,12 @@ def main():
     icon_data = {}
 
     for idx, fp in enumerate(files):
-        ds = nc.Dataset(fp)
+        try:
+            ds = nc.Dataset(fp)
+        except Exception as e:
+            print(f"UYARI: {fp} okunamadi, atlandi ({e})")
+            continue
+
         lat = np.array(ds.variables["XLAT"][0, :, :])
         lon = np.array(ds.variables["XLONG"][0, :, :])
         t_str = "".join(c.decode("utf-8") for c in ds.variables["Times"][0])
@@ -267,14 +397,48 @@ def main():
         rainc  = np.array(ds.variables["RAINC"][0, :, :])
         total_rain = rainnc + rainc
 
-        t2_c = (np.array(ds.variables["T2"][0, :, :]) - 273.15) if "T2" in ds.variables else None
+        t2_k = np.array(ds.variables["T2"][0, :, :]) if "T2" in ds.variables else None
+        t2_c = (t2_k - 273.15) if t2_k is not None else None
         snownc = np.array(ds.variables["SNOWNC"][0, :, :]) if "SNOWNC" in ds.variables else None
+
+        # 10m ruzgar ve hamle (ani ruzgar)
         if "U10" in ds.variables and "V10" in ds.variables:
             u10 = np.array(ds.variables["U10"][0, :, :])
             v10 = np.array(ds.variables["V10"][0, :, :])
             wind_kmh = np.hypot(u10, v10) * 3.6
         else:
-            wind_kmh = None
+            u10 = v10 = wind_kmh = None
+
+        if wind_kmh is not None and "U" in ds.variables and "V" in ds.variables:
+            u_low = np.array(ds.variables["U"][0, :5, :, :])
+            v_low = np.array(ds.variables["V"][0, :5, :, :])
+            u_c = 0.5 * (u_low[:, :, :-1] + u_low[:, :, 1:])
+            v_c = 0.5 * (v_low[:, :-1, :] + v_low[:, 1:, :])
+            low_max_kmh = np.max(np.hypot(u_c, v_c), axis=0) * 3.6
+            gust_kmh = np.maximum(wind_kmh * 1.45, 0.75 * low_max_kmh + 0.25 * wind_kmh)
+        elif wind_kmh is not None:
+            gust_kmh = wind_kmh * 1.5
+        else:
+            gust_kmh = None
+
+        # Hava kirliligi girdileri (PBLH, 0-500m inversiyon, RH2)
+        pblh = np.array(ds.variables["PBLH"][0, :, :]) if "PBLH" in ds.variables else np.full_like(lat, 500.0)
+        if "T" in ds.variables and "P" in ds.variables and "PB" in ds.variables and t2_k is not None:
+            theta_5 = np.array(ds.variables["T"][0, 4, :, :]) + 300.0
+            p_5 = np.array(ds.variables["P"][0, 4, :, :]) + np.array(ds.variables["PB"][0, 4, :, :])
+            t_500m_k = theta_5 * np.power(p_5 / 100000.0, 0.2854)
+            inv_c = t_500m_k - t2_k
+        else:
+            inv_c = np.zeros_like(lat)
+
+        if "Q2" in ds.variables and "PSFC" in ds.variables and t2_k is not None:
+            q2 = np.array(ds.variables["Q2"][0, :, :])
+            psfc = np.array(ds.variables["PSFC"][0, :, :])
+            es = 611.2 * np.exp(17.67 * (t2_k - 273.15) / (t2_k - 29.65))
+            ws = 0.622 * es / np.maximum(psfc - es, 100.0)
+            rh2 = np.clip((q2 / np.maximum(ws, 1e-6)) * 100.0, 0.0, 100.0)
+        else:
+            rh2 = np.full_like(lat, 65.0)
 
         # Yedek WRF bulutluluk orani (0-100%)
         if "CLDFRA" in ds.variables:
@@ -325,6 +489,8 @@ def main():
         conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & is_conv] = 3.0
         conv_map[(d_tot >= 2.0) & is_conv] = 4.0
 
+        aqi_map = compute_aqi_risk(pblh, wind_kmh if wind_kmh is not None else np.zeros_like(lat), inv_c, rh2, d_tot)
+
         # Sehir tahmini verilerini kaydet (2m Sicaklik + Bulutluluk ICON-EU, Yagis/Ruzgar WRF)
         utc_key = vdt.strftime("%Y-%m-%dT%H:00")
         for cname, cx, cy, iy, ix in city_grid:
@@ -363,22 +529,75 @@ def main():
         dark_time_str = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} ({tsi.strftime('%H:%M TSİ')}) | +{lead_h:02d}h"
         sub_title = f"+{lead_h:02d}h  |  {vdt.strftime('%d.%m.%Y %H:%M UTC')}  ({tsi.strftime('%H:%M TSİ')})"
 
-        plot_colorbar_field(
-            lon, lat, refl, radar_lv, radar_cl, "#9333ea", radar_tk, segs,
-            f"Simüle Radar | {dark_time_str}", "dBZ",
-            os.path.join(base_out, "radar", fname)
-        )
-        plot_colorbar_field(
-            lon, lat, total_rain, rain_lv, rain_cl, "#9333ea", rain_tk, segs,
-            f"Toplam Yağış | {dark_time_str}", "mm",
-            os.path.join(base_out, "rain", fname)
-        )
-        plot_conv_field(
-            lon, lat, conv_map, segs,
-            "WRF-ARW (9 km) — Türkiye Konvektif / Stratiform Yağış", sub_title,
-            base_footer,
-            os.path.join(base_out, "conv", fname)
-        )
+        try:
+            plot_colorbar_field(
+                lon, lat, refl, radar_lv, radar_cl, "#9333ea", radar_tk, segs,
+                f"Simüle Radar | {dark_time_str}", "dBZ",
+                os.path.join(base_out, "radar", fname)
+            )
+        except Exception as e:
+            print(f"UYARI: {fname} radar atlandi ({e})")
+
+        try:
+            plot_colorbar_field(
+                lon, lat, total_rain, rain_lv, rain_cl, "#9333ea", rain_tk, segs,
+                f"Toplam Yağış | {dark_time_str}", "mm",
+                os.path.join(base_out, "rain", fname)
+            )
+        except Exception as e:
+            print(f"UYARI: {fname} rain atlandi ({e})")
+
+        try:
+            snow_plot = snownc if snownc is not None else np.zeros_like(lat)
+            plot_colorbar_field(
+                lon, lat, snow_plot, snow_lv, snow_cl, "#f43f5e", snow_tk, segs,
+                f"Toplam Kar (Su Eşdeğeri) | {dark_time_str}", "mm",
+                os.path.join(base_out, "snow", fname)
+            )
+        except Exception as e:
+            print(f"UYARI: {fname} snow atlandi ({e})")
+
+        try:
+            plot_conv_field(
+                lon, lat, conv_map, segs,
+                "WRF-ARW (9 km) — Türkiye Konvektif / Stratiform Yağış", sub_title,
+                base_footer,
+                os.path.join(base_out, "conv", fname)
+            )
+        except Exception as e:
+            print(f"UYARI: {fname} conv atlandi ({e})")
+
+        if wind_kmh is not None:
+            try:
+                plot_wind_field(
+                    lon, lat, wind_kmh, u10, v10, 80,
+                    "10m Ortalama Rüzgâr Hızı (km/s | 30-50: Kuvvetli | 50-75: Fırtına | >75: Şiddetli Fırtına)",
+                    segs, f"WRF ({run_hour}Z) — Türkiye 10m Rüzgâr Hızı (km/s)", sub_title,
+                    base_footer, os.path.join(base_out, "wind", fname)
+                )
+            except Exception as e:
+                print(f"UYARI: {fname} wind atlandi ({e})")
+
+        if gust_kmh is not None:
+            try:
+                plot_wind_field(
+                    lon, lat, gust_kmh, u10, v10, 100,
+                    "10m Ani Rüzgâr / Hamle (km/s | 40-60: Kuvvetli Hamle | 60-90: Fırtına Hamlesi | >90: Tam Fırtına)",
+                    segs, f"WRF ({run_hour}Z) — Türkiye 10m Ani Rüzgâr / Hamle (km/s)", sub_title,
+                    base_footer, os.path.join(base_out, "gust", fname)
+                )
+            except Exception as e:
+                print(f"UYARI: {fname} gust atlandi ({e})")
+
+        try:
+            plot_aqi_field(
+                lon, lat, aqi_map, inv_c, segs,
+                f"WRF-ARW ({run_hour}Z) — Hava Kirliliği Birikim Riski", sub_title,
+                f"{base_footer}  |  Girdi: PBLH, 10m Rüzgâr, 0-500m İnv., RH2, Yağış Yıkaması",
+                os.path.join(base_out, "aqi", fname)
+            )
+        except Exception as e:
+            print(f"UYARI: {fname} aqi atlandi ({e})")
 
         frames_meta.append({
             "file": fname,
@@ -423,7 +642,11 @@ def main():
         "params": [
             {"id": "radar", "name": "Simüle Radar (Hibrit)", "unit": "dBZ"},
             {"id": "rain",  "name": "Toplam Yağış", "unit": "mm"},
+            {"id": "snow",  "name": "Toplam Kar", "unit": "mm"},
             {"id": "conv",  "name": "Konvektif / Stratiform", "unit": "tip"},
+            {"id": "wind",  "name": "10m Rüzgâr Hızı", "unit": "km/s"},
+            {"id": "gust",  "name": "10m Ani Rüzgâr / Hamle", "unit": "km/s"},
+            {"id": "aqi",   "name": "Hava Kirliliği Riski", "unit": "indeks"},
         ],
         "frames": frames_meta,
     }

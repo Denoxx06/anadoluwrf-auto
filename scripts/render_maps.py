@@ -260,15 +260,10 @@ def plot_wind_field(lon, lat, speed_kmh, u10, v10, vmax, cbar_label, segs,
 
 # --- HAVA KIRLILIGI BIRIKIM RISKI HARITASI (0-100 INDEKS) ---
 def compute_aqi_risk(pblh, wind_kmh, inv_c, rh2, d_tot):
-    # PBLH (dusuk sinir tabakasi = yuksek birikim)
     s_pbl = np.clip((1200.0 - pblh) / 1000.0, 0.0, 1.0) * 35.0
-    # 10m Ruzgar (durgun hava = yuksek birikim)
     s_wnd = np.clip((25.0 - wind_kmh) / 22.0, 0.0, 1.0) * 30.0
-    # 0-500m Sicaklik Inversiyonu (pozitif terselme = yuksek birikim)
     s_inv = np.clip((inv_c + 1.0) / 4.0, 0.0, 1.0) * 20.0
-    # Bagil Nem (yuksek nem = sis/pus tutunumu)
     s_rh  = np.clip((rh2 - 50.0) / 45.0, 0.0, 1.0) * 15.0
-    # Yagis Yikamasi (saatlik yagis arttikca risk duser)
     wash  = np.clip(d_tot * 18.0, 0.0, 45.0)
     return np.clip(s_pbl + s_wnd + s_inv + s_rh - wash, 0.0, 100.0)
 

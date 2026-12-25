@@ -271,6 +271,18 @@ def main():
             wind_kmh = np.hypot(u10, v10) * 3.6
         else:
             wind_kmh = None
+
+        # WRF bulutluluk orani (0-100%)
+        if "CLDFRA" in ds.variables:
+            cldfra = np.array(ds.variables["CLDFRA"][0, :, :, :])
+            cloud_pct_map = np.clip(np.max(cldfra, axis=0) * 100.0, 0.0, 100.0)
+        elif "QCLOUD" in ds.variables:
+            qc = np.array(ds.variables["QCLOUD"][0, :, :, :])
+            qi = np.array(ds.variables["QICE"][0, :, :, :]) if "QICE" in ds.variables else 0.0
+            cloud_pct_map = np.clip(np.sum(qc + qi, axis=0) * 100000.0, 0.0, 100.0)
+        else:
+            cloud_pct_map = None
+
         ds.close()
 
         if idx == 0:
@@ -310,7 +322,7 @@ def main():
         conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & is_conv] = 3.0
         conv_map[(d_tot >= 2.0) & is_conv] = 4.0
 
-        # Sehir tahmini verilerini kaydet (2m Sicaklik ICON-EU + Yagis/Ruzgar WRF)
+        # Sehir tahmini verilerini kaydet (2m Sicaklik ICON-EU + Yagis/Ruzgar/Bulut WRF)
         utc_key = vdt.strftime("%Y-%m-%dT%H:00")
         for cname, cx, cy, iy, ix in city_grid:
             icon_val = icon_temps.get(cname, {}).get(utc_key)
@@ -322,6 +334,7 @@ def main():
             rtot_val = round(float(total_rain[iy, ix]), 1)
             ctype = int(conv_map[iy, ix])
             w_val = int(round(float(wind_kmh[iy, ix]))) if wind_kmh is not None else None
+            c_val = int(round(float(cloud_pct_map[iy, ix]))) if cloud_pct_map is not None else None
             is_snow = bool((d_sn[iy, ix] >= 0.2) or (t_val is not None and t_val <= 1.0 and r_val >= 0.1))
             city_series[cname].append({
                 "time": tsi.strftime("%H:%M"),
@@ -333,6 +346,7 @@ def main():
                 "type": ctype,
                 "snow": is_snow,
                 "wind": w_val,
+                "cloud": c_val,
             })
 
         dark_time_str = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} ({tsi.strftime('%H:%M TSİ')}) | +{lead_h:02d}h"

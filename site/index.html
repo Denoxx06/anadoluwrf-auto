@@ -357,7 +357,15 @@
 
     function getHourVisual(h) {
       if (h.snow && h.rain >= 0.1) return { icon: "❄️", label: h.rain >= 2.0 ? "Yoğun Kar" : "Kar Yağışlı" };
-      return TYPE_INFO[h.type] || TYPE_INFO[0];
+      if (h.rain >= 0.1) return TYPE_INFO[h.type] || TYPE_INFO[1];
+      if (h.cloud !== null && h.cloud !== undefined) {
+        const hr = parseInt((h.time || "12:00").split(":")[0], 10);
+        const isDay = hr >= 7 && hr < 18;
+        if (h.cloud < 20) return { icon: isDay ? "☀️" : "🌙", label: "Açık" };
+        if (h.cloud < 65) return { icon: isDay ? "⛅" : "☁️", label: "Parçalı Bulutlu" };
+        return { icon: "☁️", label: "Çok Bulutlu" };
+      }
+      return TYPE_INFO[0];
     }
 
     function setViewMode(mode) {
@@ -425,6 +433,14 @@
         else if (c.peak_type === 4) { heroIcon = "⛈️"; heroDesc = "Yer yer kuvvetli konvektif sağanak bekleniyor."; }
         else if (c.peak_type === 2) { heroIcon = "🌧️"; heroDesc = "Zaman zaman kuvvetli yağış geçişleri bekleniyor."; }
         else { heroIcon = "🌦️"; heroDesc = "Aralıklı hafif yağış geçişleri bekleniyor."; }
+      } else {
+        const clouds = c.hourly.map((h) => h.cloud).filter((v) => v !== null && v !== undefined);
+        if (clouds.length) {
+          const avgCloud = clouds.reduce((a, b) => a + b, 0) / clouds.length;
+          if (avgCloud < 25) { heroIcon = "☀️"; heroDesc = "Önümüzdeki 24 saatte hava genel olarak açık ve yağışsız."; }
+          else if (avgCloud < 65) { heroIcon = "⛅"; heroDesc = "Önümüzdeki 24 saatte parçalı bulutlu ve yağışsız."; }
+          else { heroIcon = "☁️"; heroDesc = "Önümüzdeki 24 saatte çok bulutlu, belirgin yağış beklenmiyor."; }
+        }
       }
 
       const tempStr = (c.min_temp !== null && c.max_temp !== null)

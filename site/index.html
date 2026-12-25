@@ -96,6 +96,7 @@
       font-weight: 600;
     }
     .param-unit { font-size: 11px; color: var(--muted); }
+    .divider { height: 1px; background: var(--border); margin: 8px 4px; }
     .info-card {
       margin-top: auto;
       background: rgba(15, 23, 42, 0.6);
@@ -157,10 +158,109 @@
       cursor: pointer;
     }
     .pill.active { background: var(--accent-dark); color: #fff; border-color: var(--accent); font-weight: 600; }
+
+    /* --- SEHIR TAHMINLERI PANELI --- */
+    .city-panel {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+      flex: 1;
+    }
+    .city-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .city-chip {
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .city-chip:hover { color: #fff; border-color: var(--accent); }
+    .city-chip.active { background: var(--accent-dark); color: #fff; border-color: var(--accent); }
+
+    .city-hero {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+    }
+    .hero-left { display: flex; align-items: center; gap: 16px; }
+    .hero-icon { font-size: 46px; line-height: 1; }
+    .hero-city { font-size: 26px; font-weight: 800; color: #fff; }
+    .hero-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+    .hero-stats { display: flex; flex-wrap: wrap; gap: 14px; }
+    .stat-box {
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 16px;
+      min-width: 130px;
+    }
+    .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat-val { font-size: 18px; font-weight: 700; color: #fff; margin-top: 3px; }
+    .stat-val.accent { color: var(--accent); }
+
+    .hourly-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .hourly-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin-bottom: 12px;
+    }
+    .hourly-strip {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+    }
+    .hour-card {
+      flex: 0 0 92px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 8px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .hour-card.wet { border-color: rgba(56, 189, 248, 0.55); background: rgba(2, 132, 199, 0.12); }
+    .hour-card.heavy { border-color: #f43f5e; background: rgba(244, 63, 94, 0.14); }
+    .h-time { font-size: 13px; font-weight: 700; color: #fff; }
+    .h-icon { font-size: 24px; line-height: 1.1; }
+    .h-temp { font-size: 16px; font-weight: 800; color: #f8fafc; }
+    .h-rain { font-size: 12px; font-weight: 600; color: var(--accent); }
+    .h-type { font-size: 10px; color: var(--muted); line-height: 1.25; min-height: 24px; display: flex; align-items: center; }
+    .h-wind { font-size: 10px; color: #64748b; }
+
     @media (max-width: 860px) {
       .layout { grid-template-columns: 1fr; }
       aside { border-right: none; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; }
-      .sec-title, .info-card { display: none; }
+      .sec-title, .info-card, .divider { display: none; }
       .param-btn { width: auto; flex: 1 1 140px; }
     }
   </style>
@@ -181,16 +281,22 @@
     <aside>
       <div class="sec-title">Parametreler</div>
       <div id="paramList"></div>
+      <div class="divider"></div>
+      <div class="sec-title">Hava Durumu</div>
+      <button class="param-btn" id="cityViewBtn">
+        <span>Şehir Tahminleri</span>
+        <span class="param-unit">2m + Yağış</span>
+      </button>
       <div class="info-card" id="runMeta">Yükleniyor...</div>
     </aside>
 
     <main>
-      <div class="stage">
+      <div class="stage" id="mapStage">
         <img id="mapImg" alt="WRF Harita" style="display:none;" />
         <div class="status-msg" id="statusMsg">Harita yükleniyor...</div>
       </div>
 
-      <div class="controls">
+      <div class="controls" id="mapControls">
         <div class="ctrl-top">
           <div class="btn-group">
             <button class="ctrl-btn" id="prevBtn" title="Önceki saat (Sol ok)">◀</button>
@@ -210,11 +316,17 @@
         </div>
         <div class="step-pills" id="stepPills"></div>
       </div>
+
+      <div class="city-panel" id="cityPanel">
+        <div class="city-chips" id="cityChips"></div>
+        <div id="cityContent"></div>
+      </div>
     </main>
   </div>
 
   <script>
     let manifest = null, currentRun = null, currentParam = null, currentIdx = 0, timer = null;
+    let viewMode = "map", cityData = null, selectedCityName = "İstanbul";
     const cache = new Map();
 
     const runSelect = document.getElementById("runSelect");
@@ -228,6 +340,144 @@
     const stepPills = document.getElementById("stepPills");
     const playBtn = document.getElementById("playBtn");
     const speedSelect = document.getElementById("speedSelect");
+    const mapStage = document.getElementById("mapStage");
+    const mapControls = document.getElementById("mapControls");
+    const cityViewBtn = document.getElementById("cityViewBtn");
+    const cityPanel = document.getElementById("cityPanel");
+    const cityChips = document.getElementById("cityChips");
+    const cityContent = document.getElementById("cityContent");
+
+    const TYPE_INFO = {
+      0: { icon: "☁️", label: "Yağışsız" },
+      1: { icon: "🌦️", label: "Hafif Yağış" },
+      2: { icon: "🌧️", label: "Kuvvetli Yağış" },
+      3: { icon: "🌦️", label: "Yerel Sağanak" },
+      4: { icon: "⛈️", label: "Kuvvetli Sağanak" },
+    };
+
+    function getHourVisual(h) {
+      if (h.snow && h.rain >= 0.1) return { icon: "❄️", label: h.rain >= 2.0 ? "Yoğun Kar" : "Kar Yağışlı" };
+      return TYPE_INFO[h.type] || TYPE_INFO[0];
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      if (mode === "city") {
+        stopPlay();
+        mapStage.style.display = "none";
+        mapControls.style.display = "none";
+        cityPanel.style.display = "flex";
+        document.querySelectorAll("#paramList .param-btn").forEach((el) => el.classList.remove("active"));
+        cityViewBtn.classList.add("active");
+        loadCityForecast();
+      } else {
+        cityPanel.style.display = "none";
+        mapStage.style.display = "flex";
+        mapControls.style.display = "flex";
+        cityViewBtn.classList.remove("active");
+      }
+    }
+
+    function loadCityForecast() {
+      if (!currentRun) return;
+      cityChips.innerHTML = "";
+      cityContent.innerHTML = `<div class="hourly-wrap" style="color:var(--muted);">Şehir verileri yükleniyor...</div>`;
+      fetch(`data/${currentRun.id}/cities.json?v=${Date.now()}`)
+        .then((r) => { if (!r.ok) throw new Error("notfound"); return r.json(); })
+        .then((data) => {
+          cityData = data;
+          renderCitySelector();
+          const exists = data.cities.find((c) => c.name === selectedCityName);
+          renderCityDetail(exists ? exists.name : (data.cities[0] && data.cities[0].name));
+        })
+        .catch(() => {
+          cityData = null;
+          cityContent.innerHTML =
+            `<div class="hourly-wrap" style="color:var(--muted);line-height:1.6;">` +
+            `Bu koşu (<b>${currentRun.label}</b>) için şehir tahmini verisi henüz bulunmuyor.<br>` +
+            `Bir sonraki WRF koşusu tamamlandığında otomatik olarak burada görünecektir.</div>`;
+        });
+    }
+
+    function renderCitySelector() {
+      cityChips.innerHTML = "";
+      if (!cityData || !cityData.cities) return;
+      cityData.cities.forEach((c) => {
+        const b = document.createElement("button");
+        b.className = "city-chip" + (c.name === selectedCityName ? " active" : "");
+        b.textContent = c.name;
+        b.onclick = () => renderCityDetail(c.name);
+        cityChips.appendChild(b);
+      });
+    }
+
+    function renderCityDetail(cname) {
+      if (!cityData || !cname) return;
+      selectedCityName = cname;
+      document.querySelectorAll(".city-chip").forEach((el) => el.classList.toggle("active", el.textContent === cname));
+      const c = cityData.cities.find((x) => x.name === cname);
+      if (!c) return;
+
+      const hasSnow = c.hourly.some((h) => h.snow && h.rain >= 0.1);
+      let heroIcon = "☁️", heroDesc = "Önümüzdeki 24 saatte belirgin yağış beklenmiyor.";
+      if (c.total_rain >= 0.2) {
+        if (hasSnow) { heroIcon = "❄️"; heroDesc = "24 saatlik periyotta kar yağışı geçişleri bekleniyor."; }
+        else if (c.peak_type === 4) { heroIcon = "⛈️"; heroDesc = "Yer yer kuvvetli konvektif sağanak bekleniyor."; }
+        else if (c.peak_type === 2) { heroIcon = "🌧️"; heroDesc = "Zaman zaman kuvvetli yağış geçişleri bekleniyor."; }
+        else { heroIcon = "🌦️"; heroDesc = "Aralıklı hafif yağış geçişleri bekleniyor."; }
+      }
+
+      const tempStr = (c.min_temp !== null && c.max_temp !== null)
+        ? `${Math.round(c.min_temp)}° / ${Math.round(c.max_temp)}°C`
+        : "—";
+      const peakStr = c.peak_time ? `${c.peak_time} (${c.peak_rain.toFixed(1)} mm)` : "Yağışsız";
+
+      const cardsHtml = c.hourly.map((h) => {
+        const vis = getHourVisual(h);
+        const cls = h.rain >= 2.0 ? "hour-card heavy" : (h.rain >= 0.1 ? "hour-card wet" : "hour-card");
+        const tTxt = h.t2 !== null ? `${Math.round(h.t2)}°C` : "—";
+        const rTxt = h.rain >= 0.1 ? `${h.rain.toFixed(1)} mm` : "0 mm";
+        const wTxt = h.wind !== null ? `💨 ${h.wind} km/s` : "";
+        return `
+          <div class="${cls}">
+            <div class="h-time">${h.time}</div>
+            <div class="h-icon">${vis.icon}</div>
+            <div class="h-temp">${tTxt}</div>
+            <div class="h-rain">${rTxt}</div>
+            <div class="h-type">${vis.label}</div>
+            <div class="h-wind">${wTxt}</div>
+          </div>`;
+      }).join("");
+
+      cityContent.innerHTML = `
+        <div class="city-hero">
+          <div class="hero-left">
+            <div class="hero-icon">${heroIcon}</div>
+            <div>
+              <div class="hero-city">${c.name}</div>
+              <div class="hero-sub">${heroDesc}</div>
+            </div>
+          </div>
+          <div class="hero-stats">
+            <div class="stat-box">
+              <div class="stat-label">2m Sıcaklık (Min/Max)</div>
+              <div class="stat-val">${tempStr}</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">24s Toplam Yağış</div>
+              <div class="stat-val accent">${c.total_rain.toFixed(1)} mm</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">En Yoğun Saat</div>
+              <div class="stat-val">${peakStr}</div>
+            </div>
+          </div>
+        </div>
+        <div class="hourly-wrap">
+          <div class="hourly-title">Saatlik Tahmin (2m Sıcaklık · Yağış · Konvektif / Stratiform)</div>
+          <div class="hourly-strip">${cardsHtml}</div>
+        </div>`;
+    }
 
     function stopPlay() {
       if (timer) { clearInterval(timer); timer = null; }
@@ -260,8 +510,9 @@
       document.querySelectorAll(".pill").forEach((el, i) => el.classList.toggle("active", i === currentIdx));
     }
     function selectParam(paramObj) {
+      setViewMode("map");
       currentParam = paramObj;
-      document.querySelectorAll(".param-btn").forEach((el) => el.classList.toggle("active", el.dataset.id === paramObj.id));
+      document.querySelectorAll("#paramList .param-btn").forEach((el) => el.classList.toggle("active", el.dataset.id === paramObj.id));
       preloadParamFrames();
       renderFrame();
     }
@@ -295,10 +546,15 @@
         pill.onclick = () => { stopPlay(); currentIdx = idx; renderFrame(); };
         stepPills.appendChild(pill);
       });
-      const keep = currentParam && runObj.params.find((p) => p.id === currentParam.id);
-      selectParam(keep || runObj.params[0]);
+      if (viewMode === "city") {
+        loadCityForecast();
+      } else {
+        const keep = currentParam && runObj.params.find((p) => p.id === currentParam.id);
+        selectParam(keep || runObj.params[0]);
+      }
     }
 
+    cityViewBtn.onclick = () => setViewMode("city");
     document.getElementById("prevBtn").onclick = () => { stopPlay(); if (!currentRun) return; currentIdx = (currentIdx - 1 + currentRun.frames.length) % currentRun.frames.length; renderFrame(); };
     document.getElementById("nextBtn").onclick = () => { stopPlay(); if (!currentRun) return; currentIdx = (currentIdx + 1) % currentRun.frames.length; renderFrame(); };
     playBtn.onclick = () => (timer ? stopPlay() : startPlay());
@@ -306,6 +562,7 @@
     timeSlider.oninput = (e) => { stopPlay(); currentIdx = Number(e.target.value); renderFrame(); };
     runSelect.onchange = (e) => { const found = manifest.runs.find((r) => r.id === e.target.value); if (found) selectRun(found); };
     window.addEventListener("keydown", (e) => {
+      if (viewMode !== "map") return;
       if (e.code === "ArrowRight") { e.preventDefault(); document.getElementById("nextBtn").click(); }
       else if (e.code === "ArrowLeft") { e.preventDefault(); document.getElementById("prevBtn").click(); }
       else if (e.code === "Space") { e.preventDefault(); playBtn.click(); }

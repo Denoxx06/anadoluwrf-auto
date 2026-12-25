@@ -1,4 +1,4 @@
-import os, glob, json, shutil
+import os, glob, json, shutil, urllib.request
 from datetime import datetime, timedelta, timezone
 import numpy as np
 import netCDF4 as nc
@@ -50,6 +50,36 @@ FORECAST_CITIES = [
     ("Zonguldak", 31.79, 41.45),
     ("Mersin",    34.64, 36.81),
 ]
+
+def fetch_icon_eu_temps(city_grid, start_dt, end_dt):
+    """Open-Meteo uzerinden ICON-EU 2m sicakliklarini (UTC) toplu ceker."""
+    result = {}
+    if not city_grid:
+        return result
+    try:
+        lats = ",".join(f"{cy:.4f}" for _, _, cy, _, _ in city_grid)
+        lons = ",".join(f"{cx:.4f}" for _, cx, _, _, _ in city_grid)
+        s_date = start_dt.strftime("%Y-%m-%d")
+        e_date = end_dt.strftime("%Y-%m-%d")
+        url = (
+            f"https://api.open-meteo.com/v1/forecast"
+            f"?latitude={lats}&longitude={lons}"
+            f"&hourly=temperature_2m&models=icon_eu&timezone=UTC"
+            f"&start_date={s_date}&end_date={e_date}"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "AnadoluWRF/1.0"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        items = payload if isinstance(payload, list) else [payload]
+        for (cname, _, _, _, _), item in zip(city_grid, items):
+            hourly = item.get("hourly", {})
+            times = hourly.get("time", [])
+            temps = hourly.get("temperature_2m", [])
+            result[cname] = {t: v for t, v in zip(times, temps) if v is not None}
+        print(f"ICON-EU 2m sicakliklari alindi ({len(result)} sehir).")
+    except Exception as e:
+        print(f"UYARI: ICON-EU sicaklik cekilemedi ({e}), WRF T2 kullanilacak.")
+    return result
 
 def load_geojson_segments(path):
     segs = []
@@ -215,6 +245,7 @@ def main():
 
     city_grid = []
     city_series = {}
+    icon_temps = {}
 
     for idx, fp in enumerate(files):
         ds = nc.Dataset(fp)
@@ -251,6 +282,7 @@ def main():
                     iy, ix = np.unravel_index(np.argmin(dist2), dist2.shape)
                     city_grid.append((cname, cx, cy, int(iy), int(ix)))
                     city_series[cname] = []
+            icon_temps = fetch_icon_eu_temps(city_grid, start_dt, end_dt)
 
         if prev_rainnc is None:
             d_nc = np.zeros_like(rainnc)
@@ -278,9 +310,14 @@ def main():
         conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & is_conv] = 3.0
         conv_map[(d_tot >= 2.0) & is_conv] = 4.0
 
-        # Sehir tahmini verilerini kaydet (sadece Toplam Yagis + Konvektif/Stratiform + 2m Sicaklik)
+        # Sehir tahmini verilerini kaydet (2m Sicaklik ICON-EU + Yagis/Ruzgar WRF)
+        utc_key = vdt.strftime("%Y-%m-%dT%H:00")
         for cname, cx, cy, iy, ix in city_grid:
-            t_val = round(float(t2_c[iy, ix]), 1) if t2_c is not None else None
+            icon_val = icon_temps.get(cname, {}).get(utc_key)
+            if icon_val is not None:
+                t_val = round(float(icon_val), 1)
+            else:
+                t_val = round(float(t2_c[iy, ix]), 1) if t2_c is not None else None
             r_val = round(float(d_tot[iy, ix]), 1)
             rtot_val = round(float(total_rain[iy, ix]), 1)
             ctype = int(conv_map[iy, ix])

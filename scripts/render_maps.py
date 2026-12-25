@@ -31,6 +31,26 @@ MINOR_CITIES = [
     ("Aksaray", 34.03, 38.37), ("Mersin", 34.64, 36.81),
 ]
 
+FORECAST_CITIES = [
+    ("İstanbul",  28.98, 41.01),
+    ("Ankara",    32.86, 39.93),
+    ("İzmir",     27.14, 38.42),
+    ("Bursa",     29.06, 40.18),
+    ("Antalya",   30.71, 36.89),
+    ("Konya",     32.48, 37.87),
+    ("Eskişehir", 30.52, 39.78),
+    ("Kocaeli",   29.92, 40.77),
+    ("Bolu",      31.61, 40.73),
+    ("Muğla",     28.36, 37.21),
+    ("Kütahya",   29.98, 39.42),
+    ("Afyon",     30.54, 38.75),
+    ("Denizli",   29.09, 37.77),
+    ("Balıkesir", 27.88, 39.65),
+    ("Edirne",    26.56, 41.68),
+    ("Zonguldak", 31.79, 41.45),
+    ("Mersin",    34.64, 36.81),
+]
+
 def load_geojson_segments(path):
     segs = []
     if not os.path.exists(path):
@@ -98,7 +118,7 @@ def setup_base_map(lon, lat, segs, main_title, sub_title, footer):
     fig.text(0.5, 0.015, footer, ha="center", fontsize=8, color="#94a3b8")
     return fig, ax
 
-# --- RADAR VE TOPLAM YAGIS ICIN ESKI KOYU TEMA ---
+# --- RADAR VE TOPLAM YAGIS ICIN KOYU TEMA ---
 def plot_colorbar_field(lon, lat, data, levels, colors, over_color, ticks, segs,
                         title_text, cbar_label, out_path):
     bg_outer = "#0b0f19"
@@ -191,35 +211,65 @@ def main():
     frames_meta = []
     prev_rainnc = None
     prev_rainc  = None
+    prev_snownc = None
+
+    city_grid = []
+    city_series = {}
 
     for idx, fp in enumerate(files):
         ds = nc.Dataset(fp)
-        lat = ds.variables["XLAT"][0, :, :]
-        lon = ds.variables["XLONG"][0, :, :]
+        lat = np.array(ds.variables["XLAT"][0, :, :])
+        lon = np.array(ds.variables["XLONG"][0, :, :])
         t_str = "".join(c.decode("utf-8") for c in ds.variables["Times"][0])
         vdt = datetime.strptime(t_str, "%Y-%m-%d_%H:%M:%S")
         tsi = vdt + timedelta(hours=3)
         lead_h = int((vdt - start_dt).total_seconds() // 3600)
         fname = f"f{idx:02d}_{vdt.strftime('%H%M')}.webp"
 
-        refl = np.max(ds.variables["REFL_10CM"][0, :, :, :], axis=0) if "REFL_10CM" in ds.variables else np.zeros_like(lat)
+        # Yer seviyesi radari (yuksek bulut ve virga ekolarini eler)
+        refl = np.array(ds.variables["REFL_10CM"][0, 0, :, :]) if "REFL_10CM" in ds.variables else np.zeros_like(lat)
         rainnc = np.array(ds.variables["RAINNC"][0, :, :])
         rainc  = np.array(ds.variables["RAINC"][0, :, :])
         total_rain = rainnc + rainc
+
+        t2_c = (np.array(ds.variables["T2"][0, :, :]) - 273.15) if "T2" in ds.variables else None
+        snownc = np.array(ds.variables["SNOWNC"][0, :, :]) if "SNOWNC" in ds.variables else None
+        if "U10" in ds.variables and "V10" in ds.variables:
+            u10 = np.array(ds.variables["U10"][0, :, :])
+            v10 = np.array(ds.variables["V10"][0, :, :])
+            wind_kmh = np.hypot(u10, v10) * 3.6
+        else:
+            wind_kmh = None
         ds.close()
+
+        if idx == 0:
+            xmin, xmax = float(lon.min()), float(lon.max())
+            ymin, ymax = float(lat.min()), float(lat.max())
+            for cname, cx, cy in FORECAST_CITIES:
+                if xmin <= cx <= xmax and ymin <= cy <= ymax:
+                    dist2 = (lat - cy) ** 2 + (lon - cx) ** 2
+                    iy, ix = np.unravel_index(np.argmin(dist2), dist2.shape)
+                    city_grid.append((cname, cx, cy, int(iy), int(ix)))
+                    city_series[cname] = []
 
         if prev_rainnc is None:
             d_nc = np.zeros_like(rainnc)
             d_c  = np.zeros_like(rainc)
+            d_sn = np.zeros_like(rainnc)
         else:
             d_nc = np.maximum(rainnc - prev_rainnc, 0.0)
             d_c  = np.maximum(rainc  - prev_rainc,  0.0)
-        prev_rainnc, prev_rainc = rainnc, rainc
+            d_sn = np.maximum(snownc - prev_snownc, 0.0) if (snownc is not None and prev_snownc is not None) else np.zeros_like(rainnc)
+        prev_rainnc, prev_rainc, prev_snownc = rainnc, rainc, snownc
         d_tot = d_nc + d_c
 
-        # Konvektif yagisi (d_c: mm/saat) Z-R ile dBZ'ye cevirip radara ekle (gercek Hibrit Radar)
-        dbz_conv = np.where(d_c > 0.05, 10.0 * np.log10(300.0 * np.power(np.maximum(d_c, 1e-6), 1.4)), -30.0)
+        # Hibrit radar + yere yagis kilidi + kenar gurultusu temizligi
+        dbz_conv = np.where(d_c > 0.2, 10.0 * np.log10(300.0 * np.power(np.maximum(d_c, 1e-6), 1.4)), -30.0)
         refl = np.maximum(refl, dbz_conv)
+        refl = np.where(d_tot >= 0.1, refl, -30.0)
+        if refl.shape[0] > 10 and refl.shape[1] > 10:
+            refl[:4, :] = -30.0; refl[-4:, :] = -30.0
+            refl[:, :4] = -30.0; refl[:, -4:] = -30.0
 
         conv_map = np.zeros_like(lat)
         is_conv = (d_c >= 0.1) & (d_c >= d_nc * 0.35)
@@ -227,6 +277,26 @@ def main():
         conv_map[(d_tot >= 2.0) & (~is_conv)] = 2.0
         conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & is_conv] = 3.0
         conv_map[(d_tot >= 2.0) & is_conv] = 4.0
+
+        # Sehir tahmini verilerini kaydet (sadece Toplam Yagis + Konvektif/Stratiform + 2m Sicaklik)
+        for cname, cx, cy, iy, ix in city_grid:
+            t_val = round(float(t2_c[iy, ix]), 1) if t2_c is not None else None
+            r_val = round(float(d_tot[iy, ix]), 1)
+            rtot_val = round(float(total_rain[iy, ix]), 1)
+            ctype = int(conv_map[iy, ix])
+            w_val = int(round(float(wind_kmh[iy, ix]))) if wind_kmh is not None else None
+            is_snow = bool((d_sn[iy, ix] >= 0.2) or (t_val is not None and t_val <= 1.0 and r_val >= 0.1))
+            city_series[cname].append({
+                "time": tsi.strftime("%H:%M"),
+                "date": tsi.strftime("%d.%m"),
+                "lead": f"+{lead_h:02d}h",
+                "t2": t_val,
+                "rain": r_val,
+                "rain_tot": rtot_val,
+                "type": ctype,
+                "snow": is_snow,
+                "wind": w_val,
+            })
 
         dark_time_str = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} ({tsi.strftime('%H:%M TSİ')}) | +{lead_h:02d}h"
         sub_title = f"+{lead_h:02d}h  |  {vdt.strftime('%d.%m.%Y %H:%M UTC')}  ({tsi.strftime('%H:%M TSİ')})"
@@ -255,6 +325,29 @@ def main():
             "tsi": tsi.strftime("%H:%M TSİ"),
             "short": tsi.strftime("%H:%M"),
         })
+
+    # cities.json olustur
+    cities_out = []
+    for cname, cx, cy, _, _ in city_grid:
+        hrs = city_series[cname]
+        temps = [h["t2"] for h in hrs if h["t2"] is not None]
+        tot_r = hrs[-1]["rain_tot"] if hrs else 0.0
+        peak_h = max(hrs, key=lambda h: h["rain"]) if hrs else None
+        cities_out.append({
+            "name": cname,
+            "lat": cy,
+            "lon": cx,
+            "total_rain": tot_r,
+            "min_temp": min(temps) if temps else None,
+            "max_temp": max(temps) if temps else None,
+            "peak_rain": peak_h["rain"] if peak_h else 0.0,
+            "peak_time": peak_h["time"] if (peak_h and peak_h["rain"] >= 0.1) else None,
+            "peak_type": peak_h["type"] if (peak_h and peak_h["rain"] >= 0.1) else 0,
+            "hourly": hrs,
+        })
+
+    with open(os.path.join(base_out, "cities.json"), "w", encoding="utf-8") as f:
+        json.dump({"run_id": run_id, "cities": cities_out}, f, ensure_ascii=False, indent=2)
 
     now_tsi = datetime.now(timezone.utc) + timedelta(hours=3)
     range_str = f"{start_dt.day} {AYLAR[start_dt.month]} {run_hour}Z – {end_dt.day} {AYLAR[end_dt.month]} {end_dt.strftime('%H')}Z"
@@ -286,7 +379,6 @@ def main():
     runs = [new_run] + [r for r in old_runs if r.get("id") != run_id]
     runs = runs[:4]
 
-    # Sadece son 4 kosunun klasorunu tut
     keep_ids = {r["id"] for r in runs}
     data_root = os.path.join(site_dir, "data")
     for entry in os.listdir(data_root):
@@ -296,7 +388,7 @@ def main():
 
     with open(man_path, "w", encoding="utf-8") as f:
         json.dump({"runs": runs}, f, ensure_ascii=False, indent=2)
-    print(f"Haritalar ve manifest.json hazir ({len(runs)} kosu kayitli):", man_path)
+    print(f"Haritalar, cities.json ve manifest.json hazir ({len(runs)} kosu kayitli):", man_path)
 
 if __name__ == "__main__":
     main()

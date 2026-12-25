@@ -271,6 +271,8 @@
       currentIdx = 0;
       domainBadge.textContent = runObj.resolution || "9 km";
       runMeta.innerHTML =
+        `<div style="margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid var(--border);color:var(--accent);">` +
+        `<b>Güncelleme Saatleri:</b><br>Sabah 11:00–12:00 / Gece 23:00–00:00 TSİ</div>` +
         `<b>Sınır Verisi:</b> ${runObj.boundary}<br>` +
         `<b>Aralık:</b> ${runObj.range}<br>` +
         `<b>Güncelleme:</b> ${runObj.updated}<br>` +

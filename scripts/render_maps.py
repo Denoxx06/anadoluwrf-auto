@@ -51,8 +51,8 @@ FORECAST_CITIES = [
     ("Mersin",    34.64, 36.81),
 ]
 
-def fetch_icon_eu_temps(city_grid, start_dt, end_dt):
-    """Open-Meteo uzerinden ICON-EU 2m sicakliklarini (UTC) toplu ceker."""
+def fetch_icon_eu_data(city_grid, start_dt, end_dt):
+    """Open-Meteo uzerinden ICON-EU 2m sicaklik ve bulutluluk (%) verilerini (UTC) toplu ceker."""
     result = {}
     if not city_grid:
         return result
@@ -64,7 +64,7 @@ def fetch_icon_eu_temps(city_grid, start_dt, end_dt):
         url = (
             f"https://api.open-meteo.com/v1/forecast"
             f"?latitude={lats}&longitude={lons}"
-            f"&hourly=temperature_2m&models=icon_eu&timezone=UTC"
+            f"&hourly=temperature_2m,cloud_cover&models=icon_eu&timezone=UTC"
             f"&start_date={s_date}&end_date={e_date}"
         )
         req = urllib.request.Request(url, headers={"User-Agent": "AnadoluWRF/1.0"})
@@ -75,10 +75,14 @@ def fetch_icon_eu_temps(city_grid, start_dt, end_dt):
             hourly = item.get("hourly", {})
             times = hourly.get("time", [])
             temps = hourly.get("temperature_2m", [])
-            result[cname] = {t: v for t, v in zip(times, temps) if v is not None}
-        print(f"ICON-EU 2m sicakliklari alindi ({len(result)} sehir).")
+            clouds = hourly.get("cloud_cover", [])
+            result[cname] = {
+                "temp":  {t: v for t, v in zip(times, temps) if v is not None},
+                "cloud": {t: v for t, v in zip(times, clouds) if v is not None},
+            }
+        print(f"ICON-EU 2m sicaklik ve bulutluluk alindi ({len(result)} sehir).")
     except Exception as e:
-        print(f"UYARI: ICON-EU sicaklik cekilemedi ({e}), WRF T2 kullanilacak.")
+        print(f"UYARI: ICON-EU verisi cekilemedi ({e}), WRF T2/CLDFRA kullanilacak.")
     return result
 
 def load_geojson_segments(path):
@@ -245,7 +249,7 @@ def main():
 
     city_grid = []
     city_series = {}
-    icon_temps = {}
+    icon_data = {}
 
     for idx, fp in enumerate(files):
         ds = nc.Dataset(fp)
@@ -272,7 +276,7 @@ def main():
         else:
             wind_kmh = None
 
-        # WRF bulutluluk orani (0-100%)
+        # Yedek WRF bulutluluk orani (0-100%)
         if "CLDFRA" in ds.variables:
             cldfra = np.array(ds.variables["CLDFRA"][0, :, :, :])
             cloud_pct_map = np.clip(np.max(cldfra, axis=0) * 100.0, 0.0, 100.0)
@@ -294,7 +298,7 @@ def main():
                     iy, ix = np.unravel_index(np.argmin(dist2), dist2.shape)
                     city_grid.append((cname, cx, cy, int(iy), int(ix)))
                     city_series[cname] = []
-            icon_temps = fetch_icon_eu_temps(city_grid, start_dt, end_dt)
+            icon_data = fetch_icon_eu_data(city_grid, start_dt, end_dt)
 
         if prev_rainnc is None:
             d_nc = np.zeros_like(rainnc)
@@ -322,19 +326,27 @@ def main():
         conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & is_conv] = 3.0
         conv_map[(d_tot >= 2.0) & is_conv] = 4.0
 
-        # Sehir tahmini verilerini kaydet (2m Sicaklik ICON-EU + Yagis/Ruzgar/Bulut WRF)
+        # Sehir tahmini verilerini kaydet (2m Sicaklik + Bulutluluk ICON-EU, Yagis/Ruzgar WRF)
         utc_key = vdt.strftime("%Y-%m-%dT%H:00")
         for cname, cx, cy, iy, ix in city_grid:
-            icon_val = icon_temps.get(cname, {}).get(utc_key)
-            if icon_val is not None:
-                t_val = round(float(icon_val), 1)
+            icon_city = icon_data.get(cname, {})
+            icon_t = icon_city.get("temp", {}).get(utc_key)
+            icon_c = icon_city.get("cloud", {}).get(utc_key)
+
+            if icon_t is not None:
+                t_val = round(float(icon_t), 1)
             else:
                 t_val = round(float(t2_c[iy, ix]), 1) if t2_c is not None else None
+
+            if icon_c is not None:
+                c_val = int(round(float(icon_c)))
+            else:
+                c_val = int(round(float(cloud_pct_map[iy, ix]))) if cloud_pct_map is not None else None
+
             r_val = round(float(d_tot[iy, ix]), 1)
             rtot_val = round(float(total_rain[iy, ix]), 1)
             ctype = int(conv_map[iy, ix])
             w_val = int(round(float(wind_kmh[iy, ix]))) if wind_kmh is not None else None
-            c_val = int(round(float(cloud_pct_map[iy, ix]))) if cloud_pct_map is not None else None
             is_snow = bool((d_sn[iy, ix] >= 0.2) or (t_val is not None and t_val <= 1.0 and r_val >= 0.1))
             city_series[cname].append({
                 "time": tsi.strftime("%H:%M"),

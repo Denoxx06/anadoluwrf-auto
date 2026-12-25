@@ -261,8 +261,8 @@ def main():
         lead_h = int((vdt - start_dt).total_seconds() // 3600)
         fname = f"f{idx:02d}_{vdt.strftime('%H%M')}.webp"
 
-        # Yer seviyesi radari (yuksek bulut ve virga ekolarini eler)
-        refl = np.array(ds.variables["REFL_10CM"][0, 0, :, :]) if "REFL_10CM" in ds.variables else np.zeros_like(lat)
+        # Tum dikey katmanlarin maksimumu (Composite Max Radar)
+        refl = np.max(np.array(ds.variables["REFL_10CM"][0, :, :, :]), axis=0) if "REFL_10CM" in ds.variables else np.zeros_like(lat)
         rainnc = np.array(ds.variables["RAINNC"][0, :, :])
         rainc  = np.array(ds.variables["RAINC"][0, :, :])
         total_rain = rainnc + rainc
@@ -276,7 +276,6 @@ def main():
         else:
             wind_kmh = None
 
-        # Yedek WRF bulutluluk orani (0-100%)
         if "CLDFRA" in ds.variables:
             cldfra = np.array(ds.variables["CLDFRA"][0, :, :, :])
             cloud_pct_map = np.clip(np.max(cldfra, axis=0) * 100.0, 0.0, 100.0)
@@ -311,10 +310,9 @@ def main():
         prev_rainnc, prev_rainc, prev_snownc = rainnc, rainc, snownc
         d_tot = d_nc + d_c
 
-        # Hibrit radar + yere yagis kilidi + kenar gurultusu temizligi
+        # Hibrit radar (Composite Max + konvektif katki + kenar temizligi)
         dbz_conv = np.where(d_c > 0.2, 10.0 * np.log10(300.0 * np.power(np.maximum(d_c, 1e-6), 1.4)), -30.0)
         refl = np.maximum(refl, dbz_conv)
-        refl = np.where(d_tot >= 0.1, refl, -30.0)
         if refl.shape[0] > 10 and refl.shape[1] > 10:
             refl[:4, :] = -30.0; refl[-4:, :] = -30.0
             refl[:, :4] = -30.0; refl[:, -4:] = -30.0
@@ -326,7 +324,6 @@ def main():
         conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & is_conv] = 3.0
         conv_map[(d_tot >= 2.0) & is_conv] = 4.0
 
-        # Sehir tahmini verilerini kaydet (2m Sicaklik + Bulutluluk ICON-EU, Yagis/Ruzgar WRF)
         utc_key = vdt.strftime("%Y-%m-%dT%H:00")
         for cname, cx, cy, iy, ix in city_grid:
             icon_city = icon_data.get(cname, {})
@@ -389,7 +386,6 @@ def main():
             "short": tsi.strftime("%H:%M"),
         })
 
-    # cities.json olustur
     cities_out = []
     for cname, cx, cy, _, _ in city_grid:
         hrs = city_series[cname]

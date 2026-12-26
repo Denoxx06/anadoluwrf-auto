@@ -14,6 +14,15 @@ on:
       run_hour:
         description: 'Run saati (00, 06, 12 veya 18)'
         required: false
+      export_atmosferturk:
+        description: 'AtmosferTurk R2 deneme yuklemesi yap'
+        type: boolean
+        default: false
+        required: false
+
+concurrency:
+  group: anadoluwrf-run
+  cancel-in-progress: false
 
 jobs:
   run-wrf:
@@ -164,3 +173,40 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
+
+      - name: AtmosferTurk Python ortami onbellegini yukle
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.export_atmosferturk == 'true'
+        id: cache-atmosfer-env
+        uses: actions/cache@v4
+        with:
+          path: ~/atmosfer_env
+          key: atmosfer-wrfpython-ubuntu22-v1
+
+      - name: AtmosferTurk ortami kur (yalnizca ilk seferde)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.export_atmosferturk == 'true' && steps.cache-atmosfer-env.outputs.cache-hit != 'true'
+        run: |
+          curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj bin/micromamba
+          ./bin/micromamba create -y -p ~/atmosfer_env -c conda-forge python=3.10 wrf-python netcdf4 numpy boto3
+          rm -rf bin
+
+      - name: AtmosferTurk R2 disa aktar ve yukle (deneme)
+        id: export-atmosferturk
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.export_atmosferturk == 'true'
+        continue-on-error: true
+        env:
+          WRF_DIR: /home/runner/wrf_bin/WRF/run
+          ATMOSFER_R2_ENDPOINT: ${{ secrets.ATMOSFER_R2_ENDPOINT }}
+          ATMOSFER_R2_BUCKET: ${{ secrets.ATMOSFER_R2_BUCKET }}
+          ATMOSFER_R2_KEY_ID: ${{ secrets.ATMOSFER_R2_KEY_ID }}
+          ATMOSFER_R2_SECRET: ${{ secrets.ATMOSFER_R2_SECRET }}
+        run: ~/atmosfer_env/bin/python scripts/export_atmosferturk.py
+
+      - name: AtmosferTurk aktarim durumunu is ozetine yaz
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.export_atmosferturk == 'true'
+        run: |
+          if [ "${{ steps.export-atmosferturk.outcome }}" != "success" ]; then
+            echo "## ❌ AtmosferTürk R2 Aktarımı Başarısız" >> "$GITHUB_STEP_SUMMARY"
+            echo "Hata nedeniyle yükleme tamamlanamadı (anadoluwrf.org yayını etkilenmedi). Logları inceleyin." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## ✅ AtmosferTürk R2 Aktarımı Başarılı" >> "$GITHUB_STEP_SUMMARY"
+          fi

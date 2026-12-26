@@ -214,20 +214,16 @@ def plot_conv_field(lon, lat, conv_map, segs, main_title, sub_title, footer, out
               fontsize=7.8, handlelength=1.6, columnspacing=1.2)
     save_webp(fig, out_path, facecolor="#ffffff")
 
-# --- SGWX (YAGIS TIPI VE SIDDETI: YAGMUR / KKY / KAR) ---
-def compute_sgwx_map(d_tot, d_sn, t2_c):
+# --- SGWX (YAGIS TIPI VE SIDDETI: SADECE MIKROFIZIK KAR ORANI) ---
+def compute_sgwx_map(d_tot, d_sn, t2_c=None):
     sgwx = np.zeros_like(d_tot)
     has_p = d_tot >= 0.1
     if not np.any(has_p):
         return sgwx
 
     snow_ratio = np.where(has_p, d_sn / np.maximum(d_tot, 1e-6), 0.0)
-    if t2_c is not None:
-        is_snow = has_p & ((snow_ratio >= 0.70) | ((t2_c <= 0.5) & (snow_ratio >= 0.25)) | (t2_c <= -0.5))
-        is_mix  = has_p & (~is_snow) & ((snow_ratio >= 0.15) | ((t2_c > -0.5) & (t2_c <= 2.2)))
-    else:
-        is_snow = has_p & (snow_ratio >= 0.70)
-        is_mix  = has_p & (~is_snow) & (snow_ratio >= 0.15)
+    is_snow = has_p & (snow_ratio >= 0.70)
+    is_mix  = has_p & (~is_snow) & (snow_ratio >= 0.15)
     is_rain = has_p & (~is_snow) & (~is_mix)
 
     # Siddet seviyesi: 0=Hafif (0.1-1), 1=Orta (1-4), 2=Kuvvetli (>=4 mm/sa)
@@ -540,7 +536,7 @@ def main():
         conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & is_conv] = 3.0
         conv_map[(d_tot >= 2.0) & is_conv] = 4.0
 
-        sgwx_map = compute_sgwx_map(d_tot, d_sn, t2_c)
+        sgwx_map = compute_sgwx_map(d_tot, d_sn)
         aqi_map  = compute_aqi_risk(pblh, wind_kmh if wind_kmh is not None else np.zeros_like(lat), inv_c, rh2, d_tot)
 
         # Sehir tahmini verilerini kaydet (2m Sicaklik + Bulutluluk ICON-EU, Yagis/Ruzgar WRF)

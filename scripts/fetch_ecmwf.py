@@ -12,7 +12,7 @@ if not run_date or not run_hour:
 
 run_hour = str(run_hour).zfill(2)
 stream = "scda" if run_hour in ("06", "18") else "oper"
-sources = ["ecmwf", "aws", "azure"] if stream == "scda" else ["azure", "ecmwf", "aws"]
+sources = ["aws", "google", "ecmwf", "azure"] if stream == "scda" else ["azure", "aws", "google", "ecmwf"]
 
 out_dir = os.path.abspath("ecmwf_data")
 os.makedirs(out_dir, exist_ok=True)

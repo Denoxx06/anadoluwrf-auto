@@ -116,7 +116,7 @@ def nearest_val(lon, lat, field, cx, cy):
     iy, ix = np.unravel_index(np.argmin(dist2), dist2.shape)
     return float(field[iy, ix])
 
-# --- KONVEKTIF / STRATIFORM ICIN BEYAZ TEMA ---
+# --- KONVEKTIF / STRATIFORM / SGWX ICIN BEYAZ TEMA ---
 def setup_base_map(lon, lat, segs, main_title, sub_title, footer, draw_cities=True):
     fig, ax = plt.subplots(figsize=(10.5, 7.6), facecolor="#ffffff")
     ax.set_facecolor("#eef4fa")
@@ -212,6 +212,62 @@ def plot_conv_field(lon, lat, conv_map, segs, main_title, sub_title, footer, out
     ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.09),
               ncol=4, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1",
               fontsize=7.8, handlelength=1.6, columnspacing=1.2)
+    save_webp(fig, out_path, facecolor="#ffffff")
+
+# --- SGWX (YAGIS TIPI VE SIDDETI: YAGMUR / KKY / KAR) ---
+def compute_sgwx_map(d_tot, d_sn, t2_c):
+    sgwx = np.zeros_like(d_tot)
+    has_p = d_tot >= 0.1
+    if not np.any(has_p):
+        return sgwx
+
+    snow_ratio = np.where(has_p, d_sn / np.maximum(d_tot, 1e-6), 0.0)
+    if t2_c is not None:
+        is_snow = has_p & ((snow_ratio >= 0.70) | ((t2_c <= 0.5) & (snow_ratio >= 0.25)) | (t2_c <= -0.5))
+        is_mix  = has_p & (~is_snow) & ((snow_ratio >= 0.15) | ((t2_c > -0.5) & (t2_c <= 2.2)))
+    else:
+        is_snow = has_p & (snow_ratio >= 0.70)
+        is_mix  = has_p & (~is_snow) & (snow_ratio >= 0.15)
+    is_rain = has_p & (~is_snow) & (~is_mix)
+
+    # Siddet seviyesi: 0=Hafif (0.1-1), 1=Orta (1-4), 2=Kuvvetli (>=4 mm/sa)
+    inten = np.zeros_like(d_tot)
+    inten[(d_tot >= 1.0) & (d_tot < 4.0)] = 1.0
+    inten[d_tot >= 4.0] = 2.0
+
+    # 1-3: Yagmur, 4-6: KKY, 7-9: Kar
+    sgwx[is_rain] = 1.0 + inten[is_rain]
+    sgwx[is_mix]  = 4.0 + inten[is_mix]
+    sgwx[is_snow] = 7.0 + inten[is_snow]
+    return sgwx
+
+def plot_sgwx_field(lon, lat, sgwx_map, segs, main_title, sub_title, footer, out_path):
+    fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer)
+    levels = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5]
+    colors = [
+        "#bbf7d0", "#22c55e", "#15803d",  # Yagmur: Hafif, Orta, Kuvvetli
+        "#fed7aa", "#f97316", "#c2410c",  # KKY:    Hafif, Orta, Kuvvetli
+        "#bae6fd", "#38bdf8", "#1d4ed8",  # Kar:    Hafif, Orta, Kuvvetli
+    ]
+    cmap = ListedColormap(colors)
+    norm = BoundaryNorm(levels, cmap.N)
+    masked = np.ma.masked_less(sgwx_map, 0.5)
+    ax.contourf(lon, lat, masked, levels=levels, cmap=cmap, norm=norm, zorder=2)
+
+    handles = [
+        Patch(facecolor="#bbf7d0", edgecolor="#334155", lw=0.6, label="Yağmur (Hafif)"),
+        Patch(facecolor="#22c55e", edgecolor="#334155", lw=0.6, label="Yağmur (Orta)"),
+        Patch(facecolor="#15803d", edgecolor="#334155", lw=0.6, label="Yağmur (Kuvvetli)"),
+        Patch(facecolor="#fed7aa", edgecolor="#334155", lw=0.6, label="KKY (Hafif)"),
+        Patch(facecolor="#f97316", edgecolor="#334155", lw=0.6, label="KKY (Orta)"),
+        Patch(facecolor="#c2410c", edgecolor="#334155", lw=0.6, label="KKY (Kuvvetli)"),
+        Patch(facecolor="#bae6fd", edgecolor="#334155", lw=0.6, label="Kar (Hafif)"),
+        Patch(facecolor="#38bdf8", edgecolor="#334155", lw=0.6, label="Kar (Orta)"),
+        Patch(facecolor="#1d4ed8", edgecolor="#334155", lw=0.6, label="Kar (Kuvvetli)"),
+    ]
+    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.09),
+              ncol=3, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1",
+              fontsize=7.6, handlelength=1.6, columnspacing=1.4)
     save_webp(fig, out_path, facecolor="#ffffff")
 
 # --- 10m RUZGAR VE ANI RUZGAR / HAMLE HARITASI ---
@@ -339,7 +395,7 @@ def main():
     run_id   = f"{run_date}_{run_hour}z_00_24"
 
     base_out = os.path.join(site_dir, "data", run_id)
-    for p in ["radar", "rain", "snow", "conv", "wind", "gust", "aqi"]:
+    for p in ["radar", "rain", "snow", "sgwx", "conv", "wind", "gust", "aqi"]:
         os.makedirs(os.path.join(base_out, p), exist_ok=True)
 
     segs = load_geojson_segments(geo_path)
@@ -484,7 +540,8 @@ def main():
         conv_map[(d_tot >= 0.1) & (d_tot < 2.0) & is_conv] = 3.0
         conv_map[(d_tot >= 2.0) & is_conv] = 4.0
 
-        aqi_map = compute_aqi_risk(pblh, wind_kmh if wind_kmh is not None else np.zeros_like(lat), inv_c, rh2, d_tot)
+        sgwx_map = compute_sgwx_map(d_tot, d_sn, t2_c)
+        aqi_map  = compute_aqi_risk(pblh, wind_kmh if wind_kmh is not None else np.zeros_like(lat), inv_c, rh2, d_tot)
 
         # Sehir tahmini verilerini kaydet (2m Sicaklik + Bulutluluk ICON-EU, Yagis/Ruzgar WRF)
         utc_key = vdt.strftime("%Y-%m-%dT%H:00")
@@ -551,6 +608,16 @@ def main():
             )
         except Exception as e:
             print(f"UYARI: {fname} snow atlandi ({e})")
+
+        try:
+            plot_sgwx_field(
+                lon, lat, sgwx_map, segs,
+                "WRF-ARW (9 km) — SGWX (Yağış Tipi & Şiddet)", sub_title,
+                base_footer,
+                os.path.join(base_out, "sgwx", fname)
+            )
+        except Exception as e:
+            print(f"UYARI: {fname} sgwx atlandi ({e})")
 
         try:
             plot_conv_field(
@@ -638,6 +705,7 @@ def main():
             {"id": "radar", "name": "Simüle Radar (Hibrit)", "unit": "dBZ"},
             {"id": "rain",  "name": "Toplam Yağış", "unit": "mm"},
             {"id": "snow",  "name": "Toplam Kar", "unit": "mm"},
+            {"id": "sgwx",  "name": "SGWX (Yağış Tipi & Şiddet)", "unit": "tip"},
             {"id": "conv",  "name": "Konvektif / Stratiform", "unit": "tip"},
             {"id": "wind",  "name": "10m Rüzgâr Hızı", "unit": "km/s"},
             {"id": "gust",  "name": "10m Ani Rüzgâr / Hamle", "unit": "km/s"},

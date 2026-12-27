@@ -129,6 +129,35 @@ def nearest_val(lon, lat, field, cx, cy):
     iy, ix = np.unravel_index(np.argmin(dist2), dist2.shape)
     return float(field[iy, ix])
 
+def smooth_2d(arr, passes=2):
+    """Saf NumPy 3x3 Gauss benzeri yumusatma (ek kutuphane gerektirmez)."""
+    out = arr.astype(np.float64, copy=True)
+    for _ in range(passes):
+        p = np.pad(out, 1, mode="edge")
+        out = (
+            4.0 * p[1:-1, 1:-1]
+            + 2.0 * (p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:])
+            + 1.0 * (p[:-2, :-2] + p[:-2, 2:] + p[2:, :-2] + p[2:, 2:])
+        ) / 16.0
+    return out
+
+def interp_level_3d(p_3d, field_3d, target_pa):
+    """3B WRF alanini log-basinc interpolasyonuyla hedef basinc seviyesine (Pa) indirger."""
+    nz = p_3d.shape[0]
+    above = p_3d < target_pa
+    k_hi = np.clip(np.argmax(above, axis=0), 1, nz - 1)
+    k_lo = k_hi - 1
+
+    p_hi = np.take_along_axis(p_3d, k_hi[None, :, :], axis=0)[0]
+    p_lo = np.take_along_axis(p_3d, k_lo[None, :, :], axis=0)[0]
+    v_hi = np.take_along_axis(field_3d, k_hi[None, :, :], axis=0)[0]
+    v_lo = np.take_along_axis(field_3d, k_lo[None, :, :], axis=0)[0]
+
+    ln_lo = np.log(np.maximum(p_lo, 100.0))
+    ln_hi = np.log(np.maximum(p_hi, 100.0))
+    w = np.clip((ln_lo - np.log(target_pa)) / np.maximum(ln_lo - ln_hi, 1e-6), 0.0, 1.0)
+    return v_lo + w * (v_hi - v_lo)
+
 # --- BEYAZ TEMA ALT HARITA ---
 def setup_base_map(lon, lat, segs, main_title, sub_title, footer, draw_cities=True):
     fig, ax = plt.subplots(figsize=(10.5, 7.6), facecolor="#ffffff")
@@ -321,132 +350,173 @@ def plot_wind_field(lon, lat, speed_kmh, u10, v10, vmax, cbar_label, segs,
     cbar.set_label(cbar_label, fontsize=8.8, color="#1e293b", labelpad=5)
     save_webp(fig, out_path, facecolor="#ffffff")
 
-# --- KIRAGI & ARAC DONU RISKI HARITASI (15-100%) ---
-def compute_frost_risk(t2_c, tsk_c, rh2, wind_kmh, cloud_pct, d_tot, landmask=None):
-    if t2_c is None:
-        return np.zeros_like(rh2)
-    t_surf = np.minimum(t2_c, tsk_c) if tsk_c is not None else t2_c
-    cold_base = np.clip((3.0 - t_surf) / 8.0, 0.0, 1.0) * 60.0
-    cold_gate = np.clip((3.0 - t_surf) / 3.0, 0.0, 1.0)
+# --- DENIZ SEVIYESI BASINCI (MSLP - hPa) HARITASI ---
+def compute_mslp(psfc, hgt, t2_k, q2=None, t_low_k=None):
+    if psfc is None or hgt is None or t2_k is None:
+        return None
+    t_ref = np.maximum(t2_k, 250.0)
+    if t_low_k is not None:
+        t_ref = np.maximum(t_ref, t_low_k + 1.5)
+    tv = t_ref * (1.0 + 0.608 * np.maximum(q2, 0.0)) if q2 is not None else t_ref
+    mslp_hpa = (psfc / 100.0) * np.power(1.0 + (0.0065 * np.maximum(hgt, 0.0)) / tv, 5.25588)
+    return smooth_2d(mslp_hpa, passes=3)
 
-    rh_fac = np.clip((rh2 - 50.0) / 45.0, 0.0, 1.0)
-    rh_score = rh_fac * 22.0 * cold_gate
-
-    calm_fac = np.clip((18.0 - wind_kmh) / 15.0, 0.0, 1.0)
-    clr_fac  = np.clip((80.0 - cloud_pct) / 70.0, 0.0, 1.0) if cloud_pct is not None else 0.5
-    rad_score = (0.6 * calm_fac + 0.4 * clr_fac) * 18.0 * cold_gate
-
-    hard_freeze = np.clip((-1.0 - t_surf) / 4.0, 0.0, 1.0) * 25.0
-    risk = cold_base + rh_score + rad_score + hard_freeze
-    risk = np.where(t_surf >= 3.0, 0.0, risk)
-    risk = np.where((t2_c > 1.5) & (d_tot >= 0.2), risk * 0.25, risk)
-    if landmask is not None:
-        risk = np.where(landmask >= 0.5, risk, 0.0)
-    return np.clip(risk, 0.0, 100.0)
-
-def frost_short_label(val):
-    if val < 15: return "Yok"
-    if val < 40: return "Kırağı"
-    if val < 70: return "Araç Donu"
-    return "Sert Don"
-
-def plot_frost_field(lon, lat, frost_map, segs, main_title, sub_title, footer, out_path):
-    fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer, draw_cities=False)
-    levels = np.arange(15, 105, 5)
-    base_cmap = LinearSegmentedColormap.from_list(
-        "wrf_frost",
-        ["#dff4ff", "#bae6fd", "#7dd3fc", "#38bdf8", "#0ea5e9", "#0284c7",
-         "#2563eb", "#3b36e8", "#6d28d9", "#9333ea", "#a800e8"],
-        N=256
-    )
-    bin_colors = base_cmap(np.linspace(0.0, 1.0, len(levels) - 1))
-    cmap = ListedColormap(bin_colors)
-    cmap.set_over("#7e00c9")
+def plot_mslp_field(lon, lat, mslp_map, segs, main_title, sub_title, footer, out_path):
+    fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer, draw_cities=True)
+    levels = np.arange(996, 1038, 2)
+    colors = [
+        "#3b0764", "#4c1d95", "#3730a3", "#1d4ed8",
+        "#2563eb", "#3b82f6", "#38bdf8", "#7dd3fc",
+        "#bae6fd", "#e0f2fe", "#e5e7eb", "#fef9c3",
+        "#fde047", "#facc15", "#fbbf24", "#fb923c",
+        "#f97316", "#ea580c", "#dc2626", "#991b1b"
+    ]
+    cmap = ListedColormap(colors)
+    cmap.set_under("#2e054e")
+    cmap.set_over("#7f1d1d")
     norm = BoundaryNorm(levels, cmap.N, clip=False)
 
-    masked = np.ma.masked_less(frost_map, 15.0)
-    cs = ax.contourf(lon, lat, masked, levels=levels, cmap=cmap, norm=norm, extend="max", zorder=2)
+    cs = ax.contourf(lon, lat, mslp_map, levels=levels, cmap=cmap, norm=norm, extend="both", zorder=2)
 
-    xmin, xmax = float(lon.min()), float(lon.max())
-    ymin, ymax = float(lat.min()), float(lat.max())
+    try:
+        iso = ax.contour(lon, lat, mslp_map, levels=levels, colors="#1e293b",
+                         linewidths=0.75, alpha=0.85, zorder=5)
+        ax.clabel(iso, inline=True, fontsize=7.5, fmt="%d", colors="#1e293b")
+    except Exception:
+        pass
 
-    for name, cx, cy in MINOR_CITIES:
-        if xmin + 0.1 < cx < xmax - 0.1 and ymin + 0.1 < cy < ymax - 0.1:
-            val = nearest_val(lon, lat, frost_map, cx, cy)
-            lbl = frost_short_label(val)
-            ax.plot(cx, cy, "o", color="#1e293b", markersize=2.0, zorder=6)
-            ax.text(cx, cy + 0.08, f"{name}\n({lbl})", fontsize=6.3, color="#1e293b",
-                    ha="center", va="bottom", zorder=6,
-                    bbox=dict(boxstyle="round,pad=0.14", fc="#ffffff", ec="#94a3b8", lw=0.5, alpha=0.85))
+    # Alcak (A) ve Yuksek (Y) basinc merkezleri
+    pad = 4 if (mslp_map.shape[0] > 12 and mslp_map.shape[1] > 12) else 0
+    sub = mslp_map[pad:-pad, pad:-pad] if pad > 0 else mslp_map
+    iy_min, ix_min = np.unravel_index(np.argmin(sub), sub.shape)
+    iy_max, ix_max = np.unravel_index(np.argmax(sub), sub.shape)
+    iy_min += pad; ix_min += pad
+    iy_max += pad; ix_max += pad
 
-    for name, cx, cy, (dx, dy) in MAJOR_CITIES:
-        if xmin < cx < xmax and ymin < cy < ymax:
-            val = nearest_val(lon, lat, frost_map, cx, cy)
-            lbl = frost_short_label(val)
-            ax.plot(cx, cy, "o", color="#be123c", markersize=4.5, zorder=7)
-            ax.annotate(f"{name}\n({lbl})", (cx, cy), xytext=(dx, dy), textcoords="offset points",
-                        fontsize=7.9, fontweight="bold", color="#0f172a", ha="center",
-                        bbox=dict(boxstyle="round,pad=0.22", fc="#ffffff", ec="#9f1239", lw=1.1),
-                        zorder=8)
+    min_val = int(round(float(mslp_map[iy_min, ix_min])))
+    max_val = int(round(float(mslp_map[iy_max, ix_max])))
+    lon_min, lat_min = float(lon[iy_min, ix_min]), float(lat[iy_min, ix_min])
+    lon_max, lat_max = float(lon[iy_max, ix_max]), float(lat[iy_max, ix_max])
+
+    if np.hypot(lon_max - lon_min, lat_max - lat_min) > 0.6:
+        ax.text(lon_min, lat_min, f"A\n{min_val}", fontsize=8.5, fontweight="bold",
+                color="#1d4ed8", ha="center", va="center", zorder=9,
+                bbox=dict(boxstyle="circle,pad=0.25", fc="#ffffff", ec="#2563eb", lw=1.6, alpha=0.95))
+        ax.text(lon_max, lat_max, f"Y\n{max_val}", fontsize=8.5, fontweight="bold",
+                color="#b91c1c", ha="center", va="center", zorder=9,
+                bbox=dict(boxstyle="circle,pad=0.25", fc="#ffffff", ec="#b91c1c", lw=1.6, alpha=0.95))
 
     cbar = fig.colorbar(cs, ax=ax, orientation="horizontal", fraction=0.038, pad=0.08, aspect=34)
-    cbar.set_ticks([15, 25, 40, 55, 70, 85, 100])
+    cbar.set_ticks([996, 1004, 1012, 1016, 1020, 1028, 1036])
     cbar.ax.tick_params(labelsize=8.3, colors="#1e293b")
-    cbar.set_label("Kırağı / Araç Donu İndeksi (% | 15-40: Kırağı | 40-70: Araç Donu | >70: Sert Don / Buzlanma)",
-                   fontsize=8.3, color="#1e293b", labelpad=5)
+    cbar.set_label("Deniz Seviyesi Basıncı — MSLP (hPa | İzobar aralığı: 2 hPa)",
+                   fontsize=8.5, color="#1e293b", labelpad=5)
     save_webp(fig, out_path, facecolor="#ffffff")
 
-# --- SIS / PUS INDEKSI HARITASI (0-100) ---
-def compute_fog_index(rh2, wind_kmh, qcloud_low_gkg, inv_c, d_tot):
-    s_rh = np.power(np.clip((rh2 - 70.0) / 28.0, 0.0, 1.0), 1.3) * 65.0
-    s_qc = np.clip(qcloud_low_gkg / 0.15, 0.0, 1.0) * 35.0 if qcloud_low_gkg is not None else 0.0
-    moist_gate = np.clip((rh2 - 72.0) / 18.0, 0.0, 1.0)
-    s_wnd = np.clip((18.0 - wind_kmh) / 15.0, 0.0, 1.0) * 18.0 * moist_gate
-    s_inv = np.clip((inv_c + 0.5) / 3.5, 0.0, 1.0) * 12.0 * moist_gate
-    wind_pen = np.clip((wind_kmh - 22.0) / 20.0, 0.0, 1.0) * 35.0
-    rain_pen = np.clip((d_tot - 0.5) * 12.0, 0.0, 30.0)
-    return np.clip(s_rh + s_qc + s_wnd + s_inv - wind_pen - rain_pen, 0.0, 100.0)
+# --- ORAJ / GOK GURULTULU SAGANAK IHTIMALI (%) HARITASI ---
+def compute_oraj_prob(p_3d, t_pert_3d, qv_3d, d_c, d_tot, refl, qgraup_max_gkg=None, w_max=None):
+    if p_3d is None or t_pert_3d is None or qv_3d is None:
+        return np.zeros_like(d_tot)
 
-def plot_fog_field(lon, lat, fog_map, segs, main_title, sub_title, footer, out_path):
+    t_c_3d = (t_pert_3d + 300.0) * np.power(p_3d / 100000.0, 0.2854) - 273.15
+
+    t850 = interp_level_3d(p_3d, t_c_3d, 85000.0)
+    t700 = interp_level_3d(p_3d, t_c_3d, 70000.0)
+    t500 = interp_level_3d(p_3d, t_c_3d, 50000.0)
+
+    q850 = np.maximum(interp_level_3d(p_3d, qv_3d, 85000.0), 1e-6)
+    q700 = np.maximum(interp_level_3d(p_3d, qv_3d, 70000.0), 1e-6)
+
+    def _dewpoint_c(q, p_hpa, tc):
+        e = np.maximum((q * p_hpa) / (0.622 + q), 1e-4)
+        ln_e = np.log(e / 6.112)
+        td = (243.5 * ln_e) / np.maximum(17.67 - ln_e, 1e-3)
+        return np.minimum(td, tc)
+
+    td850 = _dewpoint_c(q850, 850.0, t850)
+    td700 = _dewpoint_c(q700, 700.0, t700)
+
+    # Kararsizlik: K-Indeksi ve 850-500 hPa dikey sicaklik farki (kis orajlari dahil)
+    ki = (t850 - t500) + td850 - (t700 - td700)
+    lapse = t850 - t500
+    s_ki = np.clip((ki - 18.0) / 20.0, 0.0, 1.0) * 35.0
+    s_lp = np.clip((lapse - 22.0) / 10.0, 0.0, 1.0) * 28.0
+    instab = np.maximum(s_ki, s_lp)
+
+    # Konvektif tetikleyiciler: konvektif yagis, radar, graupel / dusey hiz
+    s_dc  = np.clip(d_c / 3.5, 0.0, 1.0) * 35.0
+    s_ref = np.clip((refl - 25.0) / 25.0, 0.0, 1.0) * 30.0
+
+    if qgraup_max_gkg is not None:
+        s_grp = np.clip(qgraup_max_gkg / 0.6, 0.0, 1.0) * 25.0
+        act_grp = qgraup_max_gkg / 0.06
+    elif w_max is not None:
+        s_grp = np.clip((w_max - 0.35) / 1.5, 0.0, 1.0) * 20.0
+        act_grp = (w_max - 0.25) / 0.6
+    else:
+        s_grp = np.zeros_like(d_tot)
+        act_grp = np.zeros_like(d_tot)
+
+    active = np.clip(np.maximum.reduce([
+        d_c / 0.25,
+        (refl - 18.0) / 15.0,
+        act_grp,
+        np.where((d_tot >= 0.15) & (lapse >= 24.0), 0.55, 0.0)
+    ]), 0.0, 1.0)
+
+    prob = instab * (0.20 + 0.80 * active) + s_dc + s_ref + s_grp
+    prob = np.where((active < 0.08) & (ki < 25.0), prob * 0.25, prob)
+    prob = np.clip(prob, 0.0, 100.0)
+
+    if prob.shape[0] > 10 and prob.shape[1] > 10:
+        prob[:3, :] = 0.0; prob[-3:, :] = 0.0
+        prob[:, :3] = 0.0; prob[:, -3:] = 0.0
+
+    return np.clip(smooth_2d(prob, passes=1), 0.0, 100.0)
+
+def plot_oraj_field(lon, lat, oraj_map, segs, main_title, sub_title, footer, out_path):
     fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer, draw_cities=False)
-    levels = np.arange(0, 105, 5)
-    base_cmap = LinearSegmentedColormap.from_list(
-        "wrf_fog",
-        ["#ffffff", "#f1f5f9", "#e0f2fe", "#bae6fd", "#7dd3fc", "#38bdf8",
-         "#22d3ee", "#5eead4", "#a3e635", "#facc15", "#fb923c", "#f97316",
-         "#ef4444", "#db2777", "#9333ea"],
-        N=256
-    )
-    bin_colors = base_cmap(np.linspace(0.0, 1.0, len(levels) - 1))
-    cmap = ListedColormap(bin_colors)
-    norm = BoundaryNorm(levels, cmap.N, clip=True)
-    cs = ax.contourf(lon, lat, fog_map, levels=levels, cmap=cmap, norm=norm, zorder=2)
+    levels = [10, 20, 30, 45, 60, 75, 90, 100]
+    colors = ["#fef08a", "#fde047", "#facc15", "#fb923c", "#f97316", "#dc2626", "#7e22ce"]
+    cmap = ListedColormap(colors)
+    cmap.set_over("#581c87")
+    norm = BoundaryNorm(levels, cmap.N, clip=False)
+
+    if np.any(oraj_map >= 10.0):
+        masked = np.ma.masked_less(oraj_map, 10.0)
+        ax.contourf(lon, lat, masked, levels=levels, cmap=cmap, norm=norm, extend="max", zorder=2)
 
     xmin, xmax = float(lon.min()), float(lon.max())
     ymin, ymax = float(lat.min()), float(lat.max())
 
     for name, cx, cy in MINOR_CITIES:
         if xmin + 0.1 < cx < xmax - 0.1 and ymin + 0.1 < cy < ymax - 0.1:
-            val = int(round(nearest_val(lon, lat, fog_map, cx, cy)))
+            val = int(round(nearest_val(lon, lat, oraj_map, cx, cy)))
+            txt = f"{name}\n%{val}" if val >= 10 else name
+            fw = "bold" if val >= 10 else "normal"
+            col = "#0f172a" if val >= 10 else "#475569"
             ax.plot(cx, cy, "o", color="#1e293b", markersize=2.0, zorder=6)
-            ax.text(cx, cy + 0.08, f"{name}\n({val})", fontsize=6.4, color="#1e293b",
+            ax.text(cx, cy + 0.08, txt, fontsize=6.5, fontweight=fw, color=col,
                     ha="center", va="bottom", zorder=6,
-                    bbox=dict(boxstyle="round,pad=0.14", fc="#ffffff", ec="#94a3b8", lw=0.5, alpha=0.84))
+                    bbox=dict(boxstyle="round,pad=0.12", fc="#ffffff", ec="none", alpha=0.72))
 
     for name, cx, cy, (dx, dy) in MAJOR_CITIES:
         if xmin < cx < xmax and ymin < cy < ymax:
-            val = int(round(nearest_val(lon, lat, fog_map, cx, cy)))
+            val = int(round(nearest_val(lon, lat, oraj_map, cx, cy)))
+            txt = f"{name}\n%{val}" if val >= 10 else name
             ax.plot(cx, cy, "o", color="#be123c", markersize=4.5, zorder=7)
-            ax.annotate(f"{name}\n({val})", (cx, cy), xytext=(dx, dy), textcoords="offset points",
-                        fontsize=8.0, fontweight="bold", color="#0f172a", ha="center",
+            ax.annotate(txt, (cx, cy), xytext=(dx, dy), textcoords="offset points",
+                        fontsize=8.2, fontweight="bold", color="#0f172a", ha="center",
                         bbox=dict(boxstyle="round,pad=0.22", fc="#ffffff", ec="#9f1239", lw=1.1),
                         zorder=8)
 
-    cbar = fig.colorbar(cs, ax=ax, orientation="horizontal", fraction=0.038, pad=0.08, aspect=34)
-    cbar.set_ticks([0, 25, 40, 55, 70, 85, 100])
+    sm = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
+    sm.set_array([])
+    cbar = fig.colorbar(sm, ax=ax, orientation="horizontal", fraction=0.038, pad=0.08, aspect=34,
+                        extend="max", ticks=levels, spacing="uniform")
     cbar.ax.tick_params(labelsize=8.3, colors="#1e293b")
-    cbar.set_label("Sis / Pus İndeksi (0-35: Açık | 40-65: Pus | 70-85: Sis | 85-100: Yoğun Sis)",
-                   fontsize=8.3, color="#1e293b", labelpad=5)
+    cbar.set_label("Oraj / Gök Gürültülü Sağanak İhtimali (% | 9 km WRF-ARW)",
+                   fontsize=8.5, color="#1e293b", labelpad=5)
     save_webp(fig, out_path, facecolor="#ffffff")
 
 # --- BULUT TURU HARITASI (Ci/Cs, As/Ac, St/Sc/Cu, Ns, Cb) ---
@@ -497,21 +567,7 @@ def compute_rh500(p_3d, t_pert_3d, qv_3d):
     es = 611.2 * np.exp(17.67 * (t_k - 273.15) / np.maximum(t_k - 29.65, 1.0))
     ws = 0.622 * es / np.maximum(p_3d - es, 100.0)
     rh_3d = np.clip((qv_3d / np.maximum(ws, 1e-6)) * 100.0, 0.0, 100.0)
-
-    nz = p_3d.shape[0]
-    above = p_3d < 50000.0
-    k_hi = np.clip(np.argmax(above, axis=0), 1, nz - 1)
-    k_lo = k_hi - 1
-
-    p_hi  = np.take_along_axis(p_3d, k_hi[None, :, :], axis=0)[0]
-    p_lo  = np.take_along_axis(p_3d, k_lo[None, :, :], axis=0)[0]
-    rh_hi = np.take_along_axis(rh_3d, k_hi[None, :, :], axis=0)[0]
-    rh_lo = np.take_along_axis(rh_3d, k_lo[None, :, :], axis=0)[0]
-
-    ln_lo = np.log(np.maximum(p_lo, 100.0))
-    ln_hi = np.log(np.maximum(p_hi, 100.0))
-    w = np.clip((ln_lo - np.log(50000.0)) / np.maximum(ln_lo - ln_hi, 1e-6), 0.0, 1.0)
-    return np.clip(rh_lo + w * (rh_hi - rh_lo), 0.0, 100.0)
+    return np.clip(interp_level_3d(p_3d, rh_3d, 50000.0), 0.0, 100.0)
 
 def plot_rh500_field(lon, lat, rh500_map, segs, main_title, sub_title, footer, out_path):
     fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer, draw_cities=False)
@@ -640,7 +696,7 @@ def main():
 
     base_out = os.path.join(site_dir, "data", run_id)
     for p in ["radar", "rain", "snow", "sgwx", "conv", "wind", "gust",
-              "frost", "fog", "cloudtype", "rh500", "aqi"]:
+              "mslp", "oraj", "cloudtype", "rh500", "aqi"]:
         os.makedirs(os.path.join(base_out, p), exist_ok=True)
 
     segs = load_geojson_segments(geo_path)
@@ -694,9 +750,16 @@ def main():
 
         t2_k = np.array(ds.variables["T2"][0, :, :]) if "T2" in ds.variables else None
         t2_c = (t2_k - 273.15) if t2_k is not None else None
-        tsk_c = (np.array(ds.variables["TSK"][0, :, :]) - 273.15) if "TSK" in ds.variables else None
-        landmask = np.array(ds.variables["LANDMASK"][0, :, :]) if "LANDMASK" in ds.variables else None
         snownc = np.array(ds.variables["SNOWNC"][0, :, :]) if "SNOWNC" in ds.variables else None
+
+        q2   = np.array(ds.variables["Q2"][0, :, :]) if "Q2" in ds.variables else None
+        psfc = np.array(ds.variables["PSFC"][0, :, :]) if "PSFC" in ds.variables else None
+        if "HGT" in ds.variables:
+            hgt = np.array(ds.variables["HGT"][0, :, :])
+        elif "PH" in ds.variables and "PHB" in ds.variables:
+            hgt = (np.array(ds.variables["PH"][0, 0, :, :]) + np.array(ds.variables["PHB"][0, 0, :, :])) / 9.80665
+        else:
+            hgt = None
 
         if "U10" in ds.variables and "V10" in ds.variables:
             u10 = np.array(ds.variables["U10"][0, :, :])
@@ -717,23 +780,25 @@ def main():
         else:
             gust_kmh = None
 
-        # 3B basinc, sicaklik ve nem alanlari (inversiyon, bulut turu ve 500 hPa RH icin)
+        # 3B basinc, sicaklik, nem ve konveksiyon alanlari
         pblh = np.array(ds.variables["PBLH"][0, :, :]) if "PBLH" in ds.variables else np.full_like(lat, 500.0)
         p_3d = (np.array(ds.variables["P"][0, :, :, :]) + np.array(ds.variables["PB"][0, :, :, :])) if ("P" in ds.variables and "PB" in ds.variables) else None
         t_pert_3d = np.array(ds.variables["T"][0, :, :, :]) if "T" in ds.variables else None
         qv_3d = np.array(ds.variables["QVAPOR"][0, :, :, :]) if "QVAPOR" in ds.variables else None
+        qgraup_max_gkg = np.max(np.array(ds.variables["QGRAUP"][0, :, :, :]), axis=0) * 1000.0 if "QGRAUP" in ds.variables else None
+        w_max = np.max(np.array(ds.variables["W"][0, :, :, :]), axis=0) if "W" in ds.variables else None
 
         if t_pert_3d is not None and p_3d is not None and t2_k is not None:
             theta_5 = t_pert_3d[4, :, :] + 300.0
             p_5 = p_3d[4, :, :]
             t_500m_k = theta_5 * np.power(p_5 / 100000.0, 0.2854)
             inv_c = t_500m_k - t2_k
+            t_low_k = (t_pert_3d[2, :, :] + 300.0) * np.power(p_3d[2, :, :] / 100000.0, 0.2854)
         else:
             inv_c = np.zeros_like(lat)
+            t_low_k = None
 
-        if "Q2" in ds.variables and "PSFC" in ds.variables and t2_k is not None:
-            q2 = np.array(ds.variables["Q2"][0, :, :])
-            psfc = np.array(ds.variables["PSFC"][0, :, :])
+        if q2 is not None and psfc is not None and t2_k is not None:
             es = 611.2 * np.exp(17.67 * (t2_k - 273.15) / (t2_k - 29.65))
             ws = 0.622 * es / np.maximum(psfc - es, 100.0)
             rh2 = np.clip((q2 / np.maximum(ws, 1e-6)) * 100.0, 0.0, 100.0)
@@ -741,8 +806,6 @@ def main():
             rh2 = np.full_like(lat, 65.0)
 
         qcloud_3d = np.array(ds.variables["QCLOUD"][0, :, :, :]) if "QCLOUD" in ds.variables else None
-        qcloud_low_gkg = np.max(qcloud_3d[:2, :, :], axis=0) * 1000.0 if qcloud_3d is not None else None
-
         if "CLDFRA" in ds.variables:
             cldfra_3d = np.array(ds.variables["CLDFRA"][0, :, :, :])
             cloud_pct_map = np.clip(np.max(cldfra_3d, axis=0) * 100.0, 0.0, 100.0)
@@ -794,8 +857,8 @@ def main():
         w_safe = wind_kmh if wind_kmh is not None else np.zeros_like(lat)
         sgwx_map  = compute_sgwx_map(d_tot, d_sn)
         aqi_map   = compute_aqi_risk(pblh, w_safe, inv_c, rh2, d_tot)
-        frost_map = compute_frost_risk(t2_c, tsk_c, rh2, w_safe, cloud_pct_map, d_tot, landmask)
-        fog_map   = compute_fog_index(rh2, w_safe, qcloud_low_gkg, inv_c, d_tot)
+        mslp_map  = compute_mslp(psfc, hgt, t2_k, q2, t_low_k)
+        oraj_map  = compute_oraj_prob(p_3d, t_pert_3d, qv_3d, d_c, d_tot, refl, qgraup_max_gkg, w_max)
         ct_map    = compute_cloud_type(cldfra_3d, p_3d, d_c, d_tot, refl)
         rh500_map = compute_rh500(p_3d, t_pert_3d, qv_3d)
 
@@ -907,23 +970,26 @@ def main():
             except Exception as e:
                 print(f"UYARI: {fname} gust atlandi ({e})")
 
-        try:
-            plot_frost_field(
-                lon, lat, frost_map, segs,
-                f"WRF-ARW ({run_hour}Z) — Batı Türkiye Kırağı & Araç Donu Riski", sub_title,
-                base_footer, os.path.join(base_out, "frost", fname)
-            )
-        except Exception as e:
-            print(f"UYARI: {fname} frost atlandi ({e})")
+        if mslp_map is not None:
+            try:
+                plot_mslp_field(
+                    lon, lat, mslp_map, segs,
+                    "WRF-ARW — Batı Türkiye Deniz Seviyesi Basıncı (MSLP)", sub_title,
+                    base_footer, os.path.join(base_out, "mslp", fname)
+                )
+            except Exception as e:
+                print(f"UYARI: {fname} mslp atlandi ({e})")
 
         try:
-            plot_fog_field(
-                lon, lat, fog_map, segs,
-                f"WRF ({run_hour}Z) — Batı Türkiye Sis / Pus İndeksi", sub_title,
-                base_footer, os.path.join(base_out, "fog", fname)
+            max_oraj = int(round(float(np.max(oraj_map))))
+            oraj_sub = f"+{lead_h:02d}h  |  {vdt.strftime('%d.%m.%Y %H:%M UTC')} ({tsi.strftime('%H:%M TSİ')})  |  Maks: %{max_oraj}"
+            plot_oraj_field(
+                lon, lat, oraj_map, segs,
+                f"WRF-ARW (9 km | {start_dt.day} {AYLAR[start_dt.month]} {run_hour}Z) — Batı Türkiye Oraj İhtimali",
+                oraj_sub, base_footer, os.path.join(base_out, "oraj", fname)
             )
         except Exception as e:
-            print(f"UYARI: {fname} fog atlandi ({e})")
+            print(f"UYARI: {fname} oraj atlandi ({e})")
 
         try:
             plot_cloudtype_field(
@@ -1002,8 +1068,8 @@ def main():
             {"id": "conv",      "name": "Konvektif / Stratiform",     "unit": "tip"},
             {"id": "wind",      "name": "10m Rüzgâr Hızı",            "unit": "km/s"},
             {"id": "gust",      "name": "10m Ani Rüzgâr / Hamle",     "unit": "km/s"},
-            {"id": "frost",     "name": "Kırağı & Araç Donu",         "unit": "%"},
-            {"id": "fog",       "name": "Sis / Pus İndeksi",          "unit": "indeks"},
+            {"id": "mslp",      "name": "Deniz Seviyesi Basıncı",     "unit": "hPa"},
+            {"id": "oraj",      "name": "Oraj İhtimali",              "unit": "%"},
             {"id": "cloudtype", "name": "Bulut Türü",                 "unit": "tip"},
             {"id": "rh500",     "name": "500 hPa Bağıl Nem",          "unit": "%"},
             {"id": "aqi",       "name": "Hava Kirliliği Riski",       "unit": "indeks"},

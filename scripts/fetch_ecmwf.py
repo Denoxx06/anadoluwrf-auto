@@ -40,7 +40,7 @@ for s in steps:
 
     retrieve_with_fallback(
         date=run_date, time=int(run_hour), step=s, type="fc", stream=stream,
-        param=["2t", "2d", "10u", "10v", "msl", "sp", "skt", "lsm", "sd", "ci", "stl1", "swvl1"],
+        param=["2t", "2d", "10u", "10v", "msl", "sp", "skt", "lsm", "sd", "stl1", "swvl1"],
         target=sfc_raw,
     )
     retrieve_with_fallback(

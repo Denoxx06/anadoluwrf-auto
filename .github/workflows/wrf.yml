@@ -131,10 +131,31 @@ jobs:
           cp "$GITHUB_WORKSPACE/config/namelist.input" ~/wrf_bin/WRF/run/
           cp "$GITHUB_WORKSPACE/config/namelist.input" .
           python3 "$GITHUB_WORKSPACE/scripts/update_namelists.py"
-          ln -sf ungrib/Variable_Tables/Vtable.ECMWF Vtable
+          python3 - << 'PYEOF'
+          lines = open("ungrib/Variable_Tables/Vtable.ECMWF").readlines()
+          out = []
+          for line in lines:
+              if "| SKINTEMP |" in line:
+                  out.append(" 235 |  1   |   0  |      | SKINTEMP | K        | Skin Temperature                         |  0  |  0  |  17 |  1  |\n")
+              elif "| SEAICE " in line or "| SST " in line:
+                  continue
+              else:
+                  out.append(line)
+          open("Vtable", "w").writelines(out)
+          PYEOF
           ./link_grib.csh "$GITHUB_WORKSPACE/ecmwf_data/ifs_"
           ./ungrib.exe
           ./metgrid.exe
+          python3 - << 'PYEOF'
+          import glob, numpy as np
+          from netCDF4 import Dataset
+          f = sorted(glob.glob("met_em.d01.*.nc"))[0]
+          with Dataset(f) as ds:
+              assert "SKINTEMP" in ds.variables, "HATA: met_em icinde SKINTEMP yok!"
+              lm = np.array(ds.variables["LANDMASK"][0]) == 0
+              sk = np.array(ds.variables["SKINTEMP"][0])[lm]
+              print(f"met_em OK -> deniz={lm.sum()} | SKINTEMP deniz=[{sk.min():.2f}, {sk.max():.2f}] K")
+          PYEOF
 
       - name: WRF (real + wrf) calistir
         run: |
@@ -144,6 +165,28 @@ jobs:
           python3 "$GITHUB_WORKSPACE/scripts/update_namelists.py"
           python3 -c 'import glob, re, netCDF4; ds=netCDF4.Dataset(sorted(glob.glob("met_em.d01.*.nc"))[0]); ml=len(ds.dimensions["num_metgrid_levels"]); sl=int(getattr(ds, "NUM_METGRID_SOIL_LEVELS", 0)); print("met_em ->", ml, sl); t=open("namelist.input").read(); t=re.sub(r"num_metgrid_levels\s*=\s*\d+", f"num_metgrid_levels = {ml}", t); t=re.sub(r"num_metgrid_soil_levels\s*=\s*\d+", f"num_metgrid_soil_levels = {sl}", t); open("namelist.input","w").write(t)'
           mpirun --allow-run-as-root --oversubscribe -np 4 ./real.exe || { tail -n 50 rsl.error.0000; exit 1; }
+          python3 - << 'PYEOF'
+          import sys, numpy as np
+          from netCDF4 import Dataset
+          with Dataset("wrfinput_d01") as ds:
+              lm = np.array(ds.variables["LANDMASK"][0])
+              xl = np.array(ds.variables["XLAND"][0])
+              si = np.array(ds.variables["SEAICE"][0])
+              tsk = np.array(ds.variables["TSK"][0])
+              sst = np.array(ds.variables["SST"][0])
+              sea = (lm == 0)
+              sea_pct = 100.0 * sea.mean()
+              print(f"wrfinput_d01 -> deniz={sea.sum()}/{sea.size} (%{sea_pct:.1f}), XLAND==2: {(xl==2).sum()}")
+              if sea_pct < 5.0:
+                  sys.exit(f"HATA: Deniz orani cok dusuk (%{sea_pct:.2f} < %5)!")
+              if not np.array_equal(sea, xl == 2):
+                  sys.exit("HATA: LANDMASK==0 ile XLAND==2 uyusmuyor!")
+              if si[sea].max() > 0.01:
+                  sys.exit(f"HATA: Deniz uzerinde SEAICE tespit edildi (max={si[sea].max():.2f})!")
+              print(f"Deniz TSK=[{tsk[sea].min():.2f}, {tsk[sea].max():.2f}] K | SST=[{sst[sea].min():.2f}, {sst[sea].max():.2f}] K")
+              if tsk[sea].min() < 273.5 or tsk[sea].max() > 310.0:
+                  sys.exit(f"HATA: Deniz TSK sinir disi: [{tsk[sea].min():.2f}, {tsk[sea].max():.2f}] K")
+          PYEOF
           mpirun --allow-run-as-root --oversubscribe -np 4 ./wrf.exe || { tail -n 50 rsl.error.0000; exit 1; }
 
       - name: Onceki kosulari yukle (site/data)

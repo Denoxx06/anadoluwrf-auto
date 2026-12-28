@@ -862,7 +862,7 @@ def main():
         ct_map    = compute_cloud_type(cldfra_3d, p_3d, d_c, d_tot, refl)
         rh500_map = compute_rh500(p_3d, t_pert_3d, qv_3d)
 
-        # Sehir tahmini verilerini kaydet (2m Sicaklik + Bulutluluk ICON-EU, Yagis/Ruzgar WRF)
+        # Sehir tahmini verilerini kaydet (2m Sicaklik + Bulutluluk ICON-EU; Yagis/KKY/Kar/Ruzgar WRF SGWX ile uyumlu)
         utc_key = vdt.strftime("%Y-%m-%dT%H:00")
         for cname, cx, cy, iy, ix in city_grid:
             icon_city = icon_data.get(cname, {})
@@ -881,9 +881,19 @@ def main():
 
             r_val = round(float(d_tot[iy, ix]), 1)
             rtot_val = round(float(total_rain[iy, ix]), 1)
-            ctype = int(conv_map[iy, ix])
+            wrf_ctype = int(conv_map[iy, ix])
+            ctype = wrf_ctype if (r_val >= 0.1 and wrf_ctype > 0) else (1 if r_val >= 0.1 else 0)
             w_val = int(round(float(wind_kmh[iy, ix]))) if wind_kmh is not None else None
-            is_snow = bool((d_sn[iy, ix] >= 0.2) or (t_val is not None and t_val <= 1.0 and r_val >= 0.1))
+
+            sgwx_val = int(sgwx_map[iy, ix])
+            if r_val >= 0.1:
+                snow_ratio = float(d_sn[iy, ix]) / max(float(d_tot[iy, ix]), 1e-6)
+                is_snow = bool(sgwx_val >= 7 or snow_ratio >= 0.70)
+                is_sleet = bool((not is_snow) and (4 <= sgwx_val <= 6 or snow_ratio >= 0.15))
+            else:
+                is_snow = False
+                is_sleet = False
+
             city_series[cname].append({
                 "time": tsi.strftime("%H:%M"),
                 "date": tsi.strftime("%d.%m"),
@@ -893,10 +903,10 @@ def main():
                 "rain_tot": rtot_val,
                 "type": ctype,
                 "snow": is_snow,
+                "sleet": is_sleet,
                 "wind": w_val,
                 "cloud": c_val,
             })
-
         dark_time_str = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} ({tsi.strftime('%H:%M TSİ')}) | +{lead_h:02d}h"
         sub_title = f"+{lead_h:02d}h  |  {vdt.strftime('%d.%m.%Y %H:%M UTC')}  ({tsi.strftime('%H:%M TSİ')})"
 

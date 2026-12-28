@@ -257,6 +257,91 @@
     .h-type { font-size: 10px; color: var(--muted); line-height: 1.25; min-height: 24px; display: flex; align-items: center; }
     .h-wind { font-size: 10px; color: #64748b; }
 
+    /* --- SAATLIK SICAKLIK & YAGIS GRAFIGI --- */
+    .chart-wrap {
+      position: relative;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .chart-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .chart-head .hourly-title { margin-bottom: 0; }
+    .chart-legend {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .legend-line {
+      width: 16px;
+      height: 2.5px;
+      background: #facc15;
+      border-radius: 2px;
+      position: relative;
+      display: inline-block;
+    }
+    .legend-line::after {
+      content: "";
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #facc15;
+      top: -1.75px;
+      left: 5px;
+    }
+    .legend-bar {
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+      background: #0ea5e9;
+      display: inline-block;
+    }
+    .chart-box {
+      position: relative;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 8px 6px;
+      overflow-x: auto;
+    }
+    .chart-svg {
+      display: block;
+      width: 100%;
+      min-width: 640px;
+      height: auto;
+    }
+    .chart-hit { fill: transparent; cursor: pointer; }
+    .chart-hit:hover { fill: rgba(56, 189, 248, 0.07); }
+    .chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      display: none;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 12px;
+      color: #f8fafc;
+      line-height: 1.45;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      white-space: nowrap;
+      z-index: 20;
+      transform: translate(-50%, -100%);
+    }
+    .chart-tooltip .tt-time { font-weight: 700; color: var(--accent); margin-bottom: 2px; }
+    .chart-tooltip .tt-peak { color: #fb923c; font-weight: 700; }
+
     @media (max-width: 860px) {
       .layout { grid-template-columns: 1fr; }
       aside { border-right: none; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; }
@@ -492,7 +577,193 @@
         <div class="hourly-wrap">
           <div class="hourly-title">Saatlik Tahmin (2m Sıcaklık · Yağış · Konvektif / Stratiform)</div>
           <div class="hourly-strip">${cardsHtml}</div>
+        </div>
+        <div class="chart-wrap" id="cityChartWrap">
+          <div class="chart-head">
+            <div class="hourly-title">Saatlik Sıcaklık &amp; Yağış Grafiği</div>
+            <div class="chart-legend">
+              <span class="legend-item"><span class="legend-line"></span>Sıcaklık (°C)</span>
+              <span class="legend-item"><span class="legend-bar"></span>Yağış (mm)</span>
+            </div>
+          </div>
+          <div class="chart-box" id="cityChartBox"></div>
+          <div class="chart-tooltip" id="chartTooltip"></div>
         </div>`;
+      renderCityChart(c);
+    }
+
+    function niceStep(range, targetTicks) {
+      const rough = range / Math.max(1, targetTicks);
+      const pow = Math.pow(10, Math.floor(Math.log10(rough)));
+      const norm = rough / pow;
+      if (norm <= 1) return 1 * pow;
+      if (norm <= 2) return 2 * pow;
+      if (norm <= 2.5) return 2.5 * pow;
+      if (norm <= 5) return 5 * pow;
+      return 10 * pow;
+    }
+
+    function renderCityChart(c) {
+      const wrap = document.getElementById("cityChartWrap");
+      const box = document.getElementById("cityChartBox");
+      const tip = document.getElementById("chartTooltip");
+      if (!wrap || !box || !tip || !c || !c.hourly || !c.hourly.length) return;
+      const hrs = c.hourly;
+      const n = hrs.length;
+
+      const W = 940, H = 250;
+      const padL = 56, padR = 52, padT = 20, padB = 34;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      // Yagis ekseni (sol)
+      const rains = hrs.map((h) => (typeof h.rain === "number" ? Math.max(0, h.rain) : 0));
+      const maxRainRaw = Math.max(...rains, 0);
+      const rainStep = maxRainRaw <= 1.2 ? 0.2 : niceStep(maxRainRaw * 1.15, 5);
+      const rainMax = Math.max(rainStep * 5, Math.ceil((maxRainRaw * 1.15) / rainStep) * rainStep);
+      const rainTicks = [];
+      for (let v = 0; v <= rainMax + 1e-6; v += rainStep) rainTicks.push(Number(v.toFixed(2)));
+
+      // Sicaklik ekseni (sag)
+      const validTemps = hrs.map((h) => h.t2).filter((v) => v !== null && v !== undefined && !Number.isNaN(v));
+      let tMin = 0, tMax = 10, tStep = 2;
+      if (validTemps.length) {
+        const rawMin = Math.min(...validTemps);
+        const rawMax = Math.max(...validTemps);
+        const span = Math.max(4, rawMax - rawMin + 2);
+        tStep = span <= 6 ? 1 : niceStep(span, 5);
+        tMin = Math.floor((rawMin - 1) / tStep) * tStep;
+        tMax = Math.ceil((rawMax + 1) / tStep) * tStep;
+        if (tMax - tMin < tStep * 3) { tMin -= tStep; tMax += tStep; }
+      }
+      const tempTicks = [];
+      for (let v = tMin; v <= tMax + 1e-6; v += tStep) tempTicks.push(Number(v.toFixed(1)));
+
+      const colW = plotW / n;
+      const xCenter = (i) => padL + (i + 0.5) * colW;
+      const yRain = (val) => padT + plotH - (val / rainMax) * plotH;
+      const yTemp = (val) => padT + plotH - ((val - tMin) / Math.max(1e-6, tMax - tMin)) * plotH;
+
+      let peakIdx = -1;
+      if (maxRainRaw >= 0.1) peakIdx = rains.indexOf(maxRainRaw);
+
+      let svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
+      svg += `<defs>
+        <linearGradient id="rainBarGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.92"/>
+          <stop offset="100%" stop-color="#0284c7" stop-opacity="0.68"/>
+        </linearGradient>
+        <linearGradient id="rainPeakGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fb923c" stop-opacity="0.98"/>
+          <stop offset="100%" stop-color="#ea580c" stop-opacity="0.78"/>
+        </linearGradient>
+        <linearGradient id="snowBarGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.95"/>
+          <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.75"/>
+        </linearGradient>
+      </defs>`;
+
+      // Yatay kilavuz cizgileri + sol eksen (yagis)
+      rainTicks.forEach((v) => {
+        const y = yRain(v);
+        svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#334155" stroke-dasharray="3 3" stroke-opacity="0.65"/>`;
+        const lbl = rainStep < 1 ? v.toFixed(1) : String(Math.round(v));
+        svg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#38bdf8" font-size="11">${lbl}</text>`;
+      });
+
+      // Sag eksen (sicaklik)
+      tempTicks.forEach((v) => {
+        const y = yTemp(v);
+        svg += `<text x="${W - padR + 8}" y="${(y + 4).toFixed(1)}" text-anchor="start" fill="#facc15" font-size="11">${Math.round(v)}°</text>`;
+      });
+
+      // Eksen basliklari
+      svg += `<text x="14" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="600" transform="rotate(-90 14 ${(padT + plotH / 2).toFixed(1)})">Yağış (mm)</text>`;
+      svg += `<text x="${W - 12}" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" fill="#facc15" font-size="11" font-weight="600" transform="rotate(90 ${W - 12} ${(padT + plotH / 2).toFixed(1)})">Sıcaklık (°C)</text>`;
+
+      // Yagis cubuklari
+      const barW = Math.max(8, Math.min(28, colW * 0.62));
+      hrs.forEach((h, i) => {
+        const r = rains[i];
+        if (r > 0) {
+          const x = xCenter(i) - barW / 2;
+          const y = yRain(r);
+          const bh = Math.max(2, padT + plotH - y);
+          const fill = (h.snow && r >= 0.1) ? "url(#snowBarGrad)" : (i === peakIdx ? "url(#rainPeakGrad)" : "url(#rainBarGrad)");
+          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${fill}"/>`;
+        }
+      });
+
+      // Sicaklik cizgisi (null degerlerde guvenli bolme)
+      let pathD = "", penDown = false;
+      hrs.forEach((h, i) => {
+        if (h.t2 !== null && h.t2 !== undefined && !Number.isNaN(h.t2)) {
+          const x = xCenter(i).toFixed(1);
+          const y = yTemp(h.t2).toFixed(1);
+          pathD += (penDown ? ` L ${x} ${y}` : `M ${x} ${y}`);
+          penDown = true;
+        } else {
+          penDown = false;
+        }
+      });
+      if (pathD) {
+        svg += `<path d="${pathD}" fill="none" stroke="#facc15" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+      }
+
+      // Sicaklik noktalari
+      hrs.forEach((h, i) => {
+        if (h.t2 !== null && h.t2 !== undefined && !Number.isNaN(h.t2)) {
+          const x = xCenter(i).toFixed(1);
+          const y = yTemp(h.t2).toFixed(1);
+          svg += `<circle cx="${x}" cy="${y}" r="3.4" fill="#facc15" stroke="#0f172a" stroke-width="1.3"/>`;
+        }
+      });
+
+      // Alt eksen cizgisi ve saat etiketleri
+      svg += `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#475569" stroke-width="1"/>`;
+      const labelStep = n > 18 ? 2 : 1;
+      hrs.forEach((h, i) => {
+        if (i % labelStep === 0 || i === n - 1) {
+          svg += `<text x="${xCenter(i).toFixed(1)}" y="${H - 12}" text-anchor="middle" fill="#94a3b8" font-size="10.5">${h.time}</text>`;
+        }
+      });
+
+      // Etkilesimli sutunlar (hover & dokunma)
+      hrs.forEach((h, i) => {
+        const rx = padL + i * colW;
+        svg += `<rect class="chart-hit" data-idx="${i}" x="${rx.toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH}"/>`;
+      });
+      svg += `</svg>`;
+      box.innerHTML = svg;
+
+      const showTip = (idx, evt) => {
+        const h = hrs[idx];
+        if (!h) return;
+        const vis = getHourVisual(h);
+        const tTxt = (h.t2 !== null && h.t2 !== undefined) ? `${Number(h.t2).toFixed(1)}°C` : "—";
+        const rTxt = rains[idx] >= 0.1 ? `${rains[idx].toFixed(1)} mm` : "0.0 mm";
+        const wTxt = (h.wind !== null && h.wind !== undefined) ? ` · 💨 ${h.wind} km/s` : "";
+        const peakTag = idx === peakIdx ? ` <span class="tt-peak">(Zirve Yağış)</span>` : "";
+        tip.innerHTML =
+          `<div class="tt-time">${h.time} (${h.lead || ""}) ${vis.icon} ${vis.label}</div>` +
+          `<div>Sıcaklık: <b>${tTxt}</b> · Yağış: <b>${rTxt}</b>${peakTag}${wTxt}</div>`;
+        tip.style.display = "block";
+        const rect = wrap.getBoundingClientRect();
+        const relX = evt.clientX - rect.left;
+        const relY = Math.max(52, evt.clientY - rect.top - 12);
+        const halfW = (tip.offsetWidth || 220) / 2 + 8;
+        const clampedX = rect.width <= halfW * 2 ? rect.width / 2 : Math.max(halfW, Math.min(rect.width - halfW, relX));
+        tip.style.left = clampedX + "px";
+        tip.style.top = relY + "px";
+      };
+
+      box.querySelectorAll(".chart-hit").forEach((el) => {
+        const idx = Number(el.dataset.idx);
+        el.addEventListener("mouseenter", (e) => showTip(idx, e));
+        el.addEventListener("mousemove", (e) => showTip(idx, e));
+        el.addEventListener("click", (e) => showTip(idx, e));
+      });
+      box.addEventListener("mouseleave", () => { tip.style.display = "none"; });
     }
 
     function stopPlay() {

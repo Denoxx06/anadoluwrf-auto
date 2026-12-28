@@ -442,7 +442,8 @@
 
     function getHourVisual(h) {
       if (h.snow && h.rain >= 0.1) return { icon: "❄️", label: h.rain >= 2.0 ? "Yoğun Kar" : "Kar Yağışlı" };
-      if (h.rain >= 0.1) return TYPE_INFO[h.type] || TYPE_INFO[1];
+      if (h.sleet && h.rain >= 0.1) return { icon: "🌨️", label: h.rain >= 2.0 ? "Kuvvetli KKY" : "Karla Karışık" };
+      if (h.rain >= 0.1) return (h.type > 0 && TYPE_INFO[h.type]) ? TYPE_INFO[h.type] : TYPE_INFO[1];
       if (h.cloud !== null && h.cloud !== undefined) {
         const hr = parseInt((h.time || "12:00").split(":")[0], 10);
         const isDay = hr >= 7 && hr < 18;
@@ -512,9 +513,11 @@
       if (!c) return;
 
       const hasSnow = c.hourly.some((h) => h.snow && h.rain >= 0.1);
+      const hasSleet = c.hourly.some((h) => h.sleet && h.rain >= 0.1);
       let heroIcon = "☁️", heroDesc = "Önümüzdeki 24 saatte belirgin yağış beklenmiyor.";
       if (c.total_rain >= 0.2) {
         if (hasSnow) { heroIcon = "❄️"; heroDesc = "24 saatlik periyotta kar yağışı geçişleri bekleniyor."; }
+        else if (hasSleet) { heroIcon = "🌨️"; heroDesc = "24 saatlik periyotta karla karışık yağmur geçişleri bekleniyor."; }
         else if (c.peak_type === 4) { heroIcon = "⛈️"; heroDesc = "Yer yer kuvvetli konvektif sağanak bekleniyor."; }
         else if (c.peak_type === 2) { heroIcon = "🌧️"; heroDesc = "Zaman zaman kuvvetli yağış geçişleri bekleniyor."; }
         else { heroIcon = "🌦️"; heroDesc = "Aralıklı hafif yağış geçişleri bekleniyor."; }
@@ -661,6 +664,10 @@
           <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.95"/>
           <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.75"/>
         </linearGradient>
+        <linearGradient id="sleetBarGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.95"/>
+          <stop offset="100%" stop-color="#0d9488" stop-opacity="0.75"/>
+        </linearGradient>
       </defs>`;
 
       // Yatay kilavuz cizgileri + sol eksen (yagis)
@@ -689,7 +696,7 @@
           const x = xCenter(i) - barW / 2;
           const y = yRain(r);
           const bh = Math.max(2, padT + plotH - y);
-          const fill = (h.snow && r >= 0.1) ? "url(#snowBarGrad)" : (i === peakIdx ? "url(#rainPeakGrad)" : "url(#rainBarGrad)");
+          const fill = (h.snow && r >= 0.1) ? "url(#snowBarGrad)" : (h.sleet && r >= 0.1) ? "url(#sleetBarGrad)" : (i === peakIdx ? "url(#rainPeakGrad)" : "url(#rainBarGrad)");
           svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${fill}"/>`;
         }
       });
@@ -810,7 +817,7 @@
       domainBadge.textContent = runObj.resolution || "9 km";
       runMeta.innerHTML =
         `<div style="margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid var(--border);color:var(--accent);">` +
-`<b>Güncelleme Saatleri (TSİ):</b><br>` +
+        `<b>Güncelleme Saatleri (TSİ):</b><br>` +
         `00Z: 11:00–12:00<br>` +
         `06Z: 16:45–17:00<br>` +
         `12Z: 23:00–00:00<br>` +

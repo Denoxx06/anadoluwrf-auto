@@ -372,6 +372,10 @@
         <span>Şehir Tahminleri</span>
         <span class="param-unit">2m + Yağış</span>
       </button>
+      <button class="param-btn" id="lightningViewBtn">
+        <span>⚡ Canlı Şimşek</span>
+        <span class="param-unit">Anlık</span>
+      </button>
       <div class="info-card" id="runMeta">Yükleniyor...</div>
     </aside>
 
@@ -405,6 +409,29 @@
       <div class="city-panel" id="cityPanel">
         <div class="city-chips" id="cityChips"></div>
         <div id="cityContent"></div>
+      </div>
+
+      <div id="lightningPanel" style="display:none; flex-direction:column; gap:10px; width:100%;">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:var(--panel); padding:10px 14px; border-radius:12px;">
+          <div>
+            <strong>⚡ Canlı Şimşek Haritası</strong>
+            <span style="color:var(--muted); font-size:13px; margin-left:8px;">Türkiye geneli gerçek zamanlı (LightningMaps / Blitzortung)</span>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <button class="ctrl-btn" id="goOrajBtn" type="button">WRF Oraj Haritasına Geç</button>
+            <a class="ctrl-btn" href="https://www.lightningmaps.org/?lang=tr#m=oss;t=3;s=0;o=0;b=;ts=0;y=39.0;x=35.2;z=6;" target="_blank" rel="noopener noreferrer" style="text-decoration:none; display:inline-flex; align-items:center;">Yeni Sekmede Aç ↗</a>
+          </div>
+        </div>
+        <div style="background:var(--panel); border-radius:12px; overflow:hidden; height:72vh; min-height:460px;">
+          <iframe
+            id="lightningFrame"
+            data-src="https://www.lightningmaps.org/?lang=tr#m=oss;t=3;s=0;o=0;b=;ts=0;y=39.0;x=35.2;z=6;"
+            style="width:100%; height:100%; border:0; display:block;"
+            loading="lazy"
+            referrerpolicy="no-referrer-when-downgrade"
+            title="Canlı Şimşek Haritası">
+          </iframe>
+        </div>
       </div>
     </main>
   </div>
@@ -453,21 +480,42 @@
       return TYPE_INFO[0];
     }
 
+    const lightningViewBtn = document.getElementById("lightningViewBtn");
+    const lightningPanel = document.getElementById("lightningPanel");
+    const lightningFrame = document.getElementById("lightningFrame");
+    const goOrajBtn = document.getElementById("goOrajBtn");
+
     function setViewMode(mode) {
       viewMode = mode;
       if (mode === "city") {
         stopPlay();
         mapStage.style.display = "none";
         mapControls.style.display = "none";
+        lightningPanel.style.display = "none";
         cityPanel.style.display = "flex";
         document.querySelectorAll("#paramList .param-btn").forEach((el) => el.classList.remove("active"));
         cityViewBtn.classList.add("active");
+        lightningViewBtn.classList.remove("active");
         loadCityForecast();
+      } else if (mode === "lightning") {
+        stopPlay();
+        mapStage.style.display = "none";
+        mapControls.style.display = "none";
+        cityPanel.style.display = "none";
+        lightningPanel.style.display = "flex";
+        document.querySelectorAll("#paramList .param-btn").forEach((el) => el.classList.remove("active"));
+        cityViewBtn.classList.remove("active");
+        lightningViewBtn.classList.add("active");
+        if (!lightningFrame.getAttribute("src")) {
+          lightningFrame.setAttribute("src", lightningFrame.getAttribute("data-src"));
+        }
       } else {
         cityPanel.style.display = "none";
+        lightningPanel.style.display = "none";
         mapStage.style.display = "flex";
         mapControls.style.display = "flex";
         cityViewBtn.classList.remove("active");
+        lightningViewBtn.classList.remove("active");
       }
     }
 
@@ -846,6 +894,14 @@
     }
 
     cityViewBtn.onclick = () => setViewMode("city");
+    lightningViewBtn.onclick = () => setViewMode("lightning");
+    goOrajBtn.onclick = () => {
+      if (!currentRun || !currentRun.params || !currentRun.params.length) return;
+      const oraj = currentRun.params.find((p) =>
+        /oraj|thunder|cape|simsek|şimşek/i.test(`${p.id || ""} ${p.name || p.label || ""}`)
+      );
+      selectParam(oraj || currentRun.params[0]);
+    };
     document.getElementById("prevBtn").onclick = () => { stopPlay(); if (!currentRun) return; currentIdx = (currentIdx - 1 + currentRun.frames.length) % currentRun.frames.length; renderFrame(); };
     document.getElementById("nextBtn").onclick = () => { stopPlay(); if (!currentRun) return; currentIdx = (currentIdx + 1) % currentRun.frames.length; renderFrame(); };
     playBtn.onclick = () => (timer ? stopPlay() : startPlay());

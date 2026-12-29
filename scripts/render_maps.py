@@ -856,7 +856,7 @@ def main():
                     iy, ix = np.unravel_index(np.argmin(dist2), dist2.shape)
                     city_grid.append((cname, cx, cy, int(iy), int(ix)))
                     city_series[cname] = []
-            icon_data = fetch_icon_eu_data(city_grid, start_dt, end_dt)
+            icon_data = None  # Yalnızca WRF T2/CLDFRA eksikse yedek olarak cekilir
 
         if prev_rainnc is None:
             d_nc = np.zeros_like(rainnc)
@@ -890,22 +890,24 @@ def main():
         ct_map    = compute_cloud_type(cldfra_3d, p_3d, d_c, d_tot, refl)
         rh500_map = compute_rh500(p_3d, t_pert_3d, qv_3d)
 
-        # Sehir tahmini verilerini kaydet (2m Sicaklik + Bulutluluk ICON-EU, Yagis/Ruzgar WRF)
+        # Sehir tahmini verilerini kaydet (Tum veriler WRF; T2/CLDFRA eksikse yedek ICON-EU)
         utc_key = vdt.strftime("%Y-%m-%dT%H:00")
         for cname, cx, cy, iy, ix in city_grid:
-            icon_city = icon_data.get(cname, {})
-            icon_t = icon_city.get("temp", {}).get(utc_key)
-            icon_c = icon_city.get("cloud", {}).get(utc_key)
+            t_val = round(float(t2_c[iy, ix]), 1) if (t2_c is not None and np.isfinite(t2_c[iy, ix])) else None
+            c_val = int(round(float(cloud_pct_map[iy, ix]))) if (cloud_pct_map is not None and np.isfinite(cloud_pct_map[iy, ix])) else None
 
-            if icon_t is not None:
-                t_val = round(float(icon_t), 1)
-            else:
-                t_val = round(float(t2_c[iy, ix]), 1) if t2_c is not None else None
-
-            if icon_c is not None:
-                c_val = int(round(float(icon_c)))
-            else:
-                c_val = int(round(float(cloud_pct_map[iy, ix]))) if cloud_pct_map is not None else None
+            if t_val is None or c_val is None:
+                if icon_data is None:
+                    icon_data = fetch_icon_eu_data(city_grid, start_dt, end_dt)
+                icon_city = icon_data.get(cname, {})
+                if t_val is None:
+                    icon_t = icon_city.get("temp", {}).get(utc_key)
+                    if icon_t is not None:
+                        t_val = round(float(icon_t), 1)
+                if c_val is None:
+                    icon_c = icon_city.get("cloud", {}).get(utc_key)
+                    if icon_c is not None:
+                        c_val = int(round(float(icon_c)))
 
             r_val = round(float(d_tot[iy, ix]), 1)
             rtot_val = round(float(total_rain[iy, ix]), 1)

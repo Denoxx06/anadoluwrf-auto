@@ -679,6 +679,34 @@ def plot_aqi_field(lon, lat, aqi_map, inv_c, segs, main_title, sub_title, footer
                    fontsize=8.2, color="#1e293b", labelpad=5)
     save_webp(fig, out_path, facecolor="#ffffff")
 
+def plot_t2m_field(lon, lat, t2_c, segs, main_title, sub_title, footer, out_path):
+    fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer)
+    levels = [-20, -16, -12, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 34, 38]
+    colors = [
+        "#4c1d95", "#6d28d9", "#7c3aed", "#1e3a8a", "#1d4ed8", "#2563eb", "#38bdf8",
+        "#7dd3fc", "#bae6fd", "#a7f3d0", "#6ee7b7", "#34d399", "#86efac", "#bef264",
+        "#fef08a", "#fde047", "#facc15", "#fbbf24", "#fb923c", "#f97316", "#ea580c",
+        "#ef4444", "#dc2626", "#991b1b",
+    ]
+    cmap = ListedColormap(colors)
+    cmap.set_under("#2e1065")
+    cmap.set_over("#450a0a")
+    norm = BoundaryNorm(levels, cmap.N, clip=False)
+
+    cs = ax.contourf(lon, lat, t2_c, levels=levels, cmap=cmap, norm=norm, extend="both", alpha=0.88, zorder=2)
+
+    if float(np.nanmin(t2_c)) <= 0.0 <= float(np.nanmax(t2_c)):
+        cs0 = ax.contour(lon, lat, t2_c, levels=[0.0], colors=["#0f172a"], linewidths=1.2, linestyles="--", zorder=3)
+        ax.clabel(cs0, fmt="0°C", fontsize=8, inline=True)
+
+    cbar = fig.colorbar(cs, ax=ax, orientation="vertical", fraction=0.032, pad=0.02, aspect=24)
+    cbar.set_ticks([-20, -12, -8, -4, 0, 4, 8, 12, 16, 20, 24, 28, 34, 38])
+    cbar.ax.tick_params(labelsize=8.5)
+    cbar.set_label("2m Sıcaklık (°C)", fontsize=9.5, labelpad=6)
+
+    save_webp(fig, out_path, facecolor="#ffffff")
+
+
 def main():
     run_date = os.environ["RUN_DATE"]
     run_hour = os.environ["RUN_HOUR"]
@@ -695,7 +723,7 @@ def main():
     run_id   = f"{run_date}_{run_hour}z_00_24"
 
     base_out = os.path.join(site_dir, "data", run_id)
-    for p in ["radar", "rain", "snow", "sgwx", "conv", "wind", "gust",
+    for p in ["radar", "rain", "snow", "t2m", "sgwx", "conv", "wind", "gust",
               "mslp", "oraj", "cloudtype", "rh500", "aqi"]:
         os.makedirs(os.path.join(base_out, p), exist_ok=True)
 
@@ -1020,6 +1048,19 @@ def main():
         except Exception as e:
             print(f"UYARI: {fname} aqi atlandi ({e})")
 
+        if t2_c is not None:
+            try:
+                t_min = float(np.nanmin(t2_c))
+                t_max = float(np.nanmax(t2_c))
+                t2_sub = f"{sub_title}  |  Min: {t_min:.1f}°C  Maks: {t_max:.1f}°C"
+                plot_t2m_field(
+                    lon, lat, t2_c, segs,
+                    f"WRF-ARW (9 km | {run_hour}Z) — 2m Sıcaklık (°C)", t2_sub,
+                    base_footer, os.path.join(base_out, "t2m", fname)
+                )
+            except Exception as e:
+                print(f"UYARI: {fname} t2m atlandi ({e})")
+
         frames_meta.append({
             "file": fname,
             "lead": f"+{lead_h:02d}h",
@@ -1064,6 +1105,7 @@ def main():
             {"id": "radar",     "name": "Simüle Radar (Hibrit)",      "unit": "dBZ"},
             {"id": "rain",      "name": "Toplam Yağış",               "unit": "mm"},
             {"id": "snow",      "name": "Toplam Kar",                 "unit": "mm"},
+            {"id": "t2m",       "name": "2m Sıcaklık",                "unit": "°C"},
             {"id": "sgwx",      "name": "SGWX (Yağış Tipi & Şiddet)", "unit": "tip"},
             {"id": "conv",      "name": "Konvektif / Stratiform",     "unit": "tip"},
             {"id": "wind",      "name": "10m Rüzgâr Hızı",            "unit": "km/s"},

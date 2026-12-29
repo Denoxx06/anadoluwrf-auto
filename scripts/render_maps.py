@@ -707,6 +707,38 @@ def plot_t2m_field(lon, lat, t2_c, segs, main_title, sub_title, footer, out_path
     save_webp(fig, out_path, facecolor="#ffffff")
 
 
+def plot_graupel_field(lon, lat, qgraup_gkg, segs, main_title, sub_title, footer, out_path):
+    fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title, footer)
+    data = np.maximum(np.nan_to_num(qgraup_gkg, nan=0.0), 0.0)
+    levels = [0.02, 0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0]
+    colors = [
+        "#bae6fd", "#38bdf8", "#0284c7", "#2dd4bf", "#a3e635",
+        "#facc15", "#fb923c", "#ef4444", "#c026d3", "#7e22ce",
+    ]
+    cmap = ListedColormap(colors)
+    cmap.set_over("#4c1d95")
+    norm = BoundaryNorm(levels, cmap.N, clip=False)
+
+    cs = ax.contourf(lon, lat, data, levels=levels, cmap=cmap, norm=norm, extend="max", alpha=0.88, zorder=2)
+
+    if float(np.max(data)) < levels[0]:
+        ax.text(
+            0.5, 0.5, "Bu saatte belirgin graupel yok (< 0.02 g/kg)",
+            transform=ax.transAxes, ha="center", va="center",
+            fontsize=10.5, color="#334155",
+            bbox=dict(boxstyle="round,pad=0.45", facecolor="#f8fafc", edgecolor="#cbd5e1", alpha=0.92),
+            zorder=5,
+        )
+
+    cbar = fig.colorbar(cs, ax=ax, orientation="vertical", fraction=0.032, pad=0.02, aspect=24)
+    cbar.set_ticks(levels)
+    cbar.set_ticklabels([f"{v:g}" for v in levels])
+    cbar.ax.tick_params(labelsize=8.2)
+    cbar.set_label("Bulut İçi Maks. Graupel — QGRAUP (g/kg)", fontsize=9.0, labelpad=6)
+
+    save_webp(fig, out_path, facecolor="#ffffff")
+
+
 def main():
     run_date = os.environ["RUN_DATE"]
     run_hour = os.environ["RUN_HOUR"]
@@ -724,7 +756,7 @@ def main():
 
     base_out = os.path.join(site_dir, "data", run_id)
     for p in ["radar", "rain", "snow", "t2m", "sgwx", "conv", "wind", "gust",
-              "mslp", "oraj", "cloudtype", "rh500", "aqi"]:
+              "mslp", "oraj", "graupel", "cloudtype", "rh500", "aqi"]:
         os.makedirs(os.path.join(base_out, p), exist_ok=True)
 
     segs = load_geojson_segments(geo_path)
@@ -1063,6 +1095,20 @@ def main():
             except Exception as e:
                 print(f"UYARI: {fname} t2m atlandi ({e})")
 
+        if qgraup_max_gkg is not None:
+            try:
+                g_max = float(np.max(np.nan_to_num(qgraup_max_gkg, nan=0.0)))
+                g_sub = f"{sub_title}  |  Maks: {g_max:.2f} g/kg"
+                plot_graupel_field(
+                    lon, lat, qgraup_max_gkg, segs,
+                    f"WRF-ARW (9 km | {run_hour}Z) — Graupel (Bulut İçi, g/kg)", g_sub,
+                    base_footer, os.path.join(base_out, "graupel", fname)
+                )
+            except Exception as e:
+                print(f"UYARI: {fname} graupel atlandi ({e})")
+        else:
+            print(f"UYARI: {fname} graupel atlandi (QGRAUP degiskeni bulunamadi)")
+
         frames_meta.append({
             "file": fname,
             "lead": f"+{lead_h:02d}h",
@@ -1108,6 +1154,7 @@ def main():
             {"id": "rain",      "name": "Toplam Yağış",               "unit": "mm"},
             {"id": "snow",      "name": "Toplam Kar",                 "unit": "mm"},
             {"id": "t2m",       "name": "2m Sıcaklık",                "unit": "°C"},
+            {"id": "graupel",   "name": "Graupel (Bulut İçi)",        "unit": "g/kg"},
             {"id": "sgwx",      "name": "SGWX (Yağış Tipi & Şiddet)", "unit": "tip"},
             {"id": "conv",      "name": "Konvektif / Stratiform",     "unit": "tip"},
             {"id": "wind",      "name": "10m Rüzgâr Hızı",            "unit": "km/s"},

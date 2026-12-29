@@ -186,6 +186,18 @@ jobs:
               print(f"Deniz TSK=[{tsk[sea].min():.2f}, {tsk[sea].max():.2f}] K | SST=[{sst[sea].min():.2f}, {sst[sea].max():.2f}] K")
               if tsk[sea].min() < 273.5 or tsk[sea].max() > 310.0:
                   sys.exit(f"HATA: Deniz TSK sinir disi: [{tsk[sea].min():.2f}, {tsk[sea].max():.2f}] K")
+              lat = np.array(ds.variables["XLAT"][0])
+              lon = np.array(ds.variables["XLONG"][0])
+              lu  = np.array(ds.variables["LU_INDEX"][0])
+              ivg = np.array(ds.variables["IVGTYP"][0])
+              pts = [("Karadeniz", 42.0, 30.0), ("Marmara", 40.8, 28.0), ("Ege", 38.6, 26.0), ("Antalya", 36.5, 31.0)]
+              for name, plat, plon in pts:
+                  j, i = np.unravel_index(np.argmin((lat - plat)**2 + (lon - plon)**2), lat.shape)
+                  print(f"  {name:9s} ({lat[j,i]:.2f},{lon[j,i]:.2f}) -> LANDMASK={int(lm[j,i])} XLAND={int(xl[j,i])} LU={int(lu[j,i])} IVGTYP={int(ivg[j,i])} SEAICE={si[j,i]:.2f} SST={sst[j,i]:.2f} TSK={tsk[j,i]:.2f}")
+                  if lm[j,i] != 0 or xl[j,i] != 2:
+                      sys.exit(f"HATA: {name} noktasi kara olarak gorunuyor!")
+                  if si[j,i] > 0.01:
+                      sys.exit(f"HATA: {name} noktasinda SEAICE={si[j,i]:.2f}!")
           PYEOF
           mpirun --allow-run-as-root --oversubscribe -np 4 ./wrf.exe || { tail -n 50 rsl.error.0000; exit 1; }
 

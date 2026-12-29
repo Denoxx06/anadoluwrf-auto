@@ -449,6 +449,24 @@ def main():
     if sample_f12_path:
         print_city_table(sample_f12_path, lat, lon, 12)
 
+    # Yukleme oncesi 4 deniz noktasi denetimi
+    with nc.Dataset(grid_path) as gds:
+        lm_key = next(k for k in ("land_mask", "landmask", "LANDMASK") if k in gds.variables)
+        glm = np.asarray(gds.variables[lm_key][:])
+        if glm.ndim == 3:
+            glm = glm[0]
+    sea_pts = [
+        ("Karadeniz", 42.0, 30.0),
+        ("Marmara",   40.8, 28.0),
+        ("Ege",       38.6, 26.0),
+        ("Antalya",   36.5, 31.0),
+    ]
+    for name, plat, plon in sea_pts:
+        j, i = np.unravel_index(np.argmin((lat - plat) ** 2 + (lon - plon) ** 2), lat.shape)
+        if int(glm[j, i]) != 0:
+            raise RuntimeError(f"Yukleme durduruldu: {name} ({plat},{plon}) grid.nc icinde kara (landmask={int(glm[j,i])})!")
+    print("[OK] 4 deniz noktasi (Karadeniz, Marmara, Ege, Antalya) grid.nc icinde deniz (LANDMASK=0).")
+
     # R2 yukleme
     bucket = os.environ["ATMOSFER_R2_BUCKET"]
     client = s3_client()
@@ -499,7 +517,7 @@ def main():
         ],
     }
 
-    merged_runs = [new_run] + [r for r in existing_runs if r.get("id") != run_id]
+    merged_runs = [new_run] + [r for r in existing_runs if r.get("id") not in (run_id, "2026122606")]
     manifest = {
         "schema": 1,
         "model": "anadoluwrf",

@@ -30,8 +30,8 @@
  time_step_fract_num                 = 0,
  time_step_fract_den                 = 1,
  max_dom                             = 1,
- e_we                                =   100,  109,
- e_sn                                =    85,  109,
+ e_we                                =   165,  109,
+ e_sn                                =    88,  109,
  e_vert                              =    48,   48,   48,
  dzbot                               = 30.
  dzstretch_s                         = 1.11

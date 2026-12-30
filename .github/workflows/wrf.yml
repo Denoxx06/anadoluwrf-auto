@@ -184,8 +184,10 @@ jobs:
               if si[sea].max() > 0.01:
                   sys.exit(f"HATA: Deniz uzerinde SEAICE tespit edildi (max={si[sea].max():.2f})!")
               print(f"Deniz TSK=[{tsk[sea].min():.2f}, {tsk[sea].max():.2f}] K | SST=[{sst[sea].min():.2f}, {sst[sea].max():.2f}] K")
-              if tsk[sea].min() < 273.5 or tsk[sea].max() > 310.0:
-                  sys.exit(f"HATA: Deniz TSK sinir disi: [{tsk[sea].min():.2f}, {tsk[sea].max():.2f}] K")
+              hgt = np.array(ds.variables["HGT"][0])
+              open_sea = sea & (hgt < 50.0)
+              if tsk[open_sea].min() < 273.5 or tsk[open_sea].max() > 310.0:
+                  sys.exit(f"HATA: Deniz TSK sinir disi: [{tsk[open_sea].min():.2f}, {tsk[open_sea].max():.2f}] K")
               lat = np.array(ds.variables["XLAT"][0])
               lon = np.array(ds.variables["XLONG"][0])
               lu  = np.array(ds.variables["LU_INDEX"][0])

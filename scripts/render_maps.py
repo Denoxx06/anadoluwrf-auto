@@ -739,205 +739,6 @@ def plot_graupel_field(lon, lat, qgraup_gkg, segs, main_title, sub_title, footer
     save_webp(fig, out_path, facecolor="#ffffff")
 
 
-FOG_LABEL_CITIES = {
-    "Edirne", "İstanbul", "Zonguldak", "Kastamonu",
-    "Çanakkale", "Bursa", "Bolu", "Ankara",
-    "Eskişehir", "İzmir", "Afyon", "Denizli",
-    "Konya", "Muğla", "Antalya", "Mersin",
-}
-
-
-def _fog_cat_label(val):
-    if val >= 85.0:
-        return "Sis"
-    if val >= 70.0:
-        return "Y.Pus"
-    if val >= 55.0:
-        return "O.Pus"
-    if val >= 40.0:
-        return "H.Pus"
-    if val >= 20.0:
-        return "Z.Eğilim"
-    return "Açık"
-
-
-def _draw_geo_segs(ax, segs, color="#0f172a", lw=0.65, zorder=4):
-    for seg in segs:
-        if isinstance(seg, tuple) and len(seg) == 2 and hasattr(seg[0], "__len__"):
-            ax.plot(seg[0], seg[1], color=color, linewidth=lw, zorder=zorder)
-        else:
-            arr = np.asarray(seg)
-            if arr.ndim == 2 and arr.shape[1] == 2:
-                ax.plot(arr[:, 0], arr[:, 1], color=color, linewidth=lw, zorder=zorder)
-            elif arr.ndim == 2 and arr.shape[0] == 2:
-                ax.plot(arr[0], arr[1], color=color, linewidth=lw, zorder=zorder)
-
-
-def compute_fog_index(
-    t2_c, rh2, wind_kmh, pblh,
-    inv_500=None, qc_low_gkg=None, d_tot=None, landmask=None
-):
-    t_s = np.nan_to_num(np.asarray(t2_c, dtype=float), nan=5.0)
-    rh_s = np.clip(np.nan_to_num(np.asarray(rh2, dtype=float), nan=65.0), 1.0, 100.0)
-    w_s = (
-        np.clip(np.nan_to_num(np.asarray(wind_kmh, dtype=float), nan=8.0), 0.0, 150.0)
-        if wind_kmh is not None else np.full_like(t_s, 8.0)
-    )
-    pblh_s = (
-        np.clip(np.nan_to_num(np.asarray(pblh, dtype=float), nan=500.0), 0.0, 5000.0)
-        if pblh is not None else np.full_like(t_s, 500.0)
-    )
-
-    # Magnus ile 2m ciy noktasi ve T2-Td2 acigi
-    gamma = np.log(rh_s / 100.0) + (17.625 * t_s) / (243.04 + t_s)
-    td_c = (243.04 * gamma) / np.maximum(17.625 - gamma, 1e-6)
-    spread = np.maximum(t_s - td_c, 0.0)
-
-    s_rh = np.clip((rh_s - 60.0) / 38.0, 0.0, 1.0) * 30.0
-    s_spread = np.clip((6.0 - spread) / 6.0, 0.0, 1.0) * 25.0
-    s_wind = np.clip((28.0 - w_s) / 22.0, 0.0, 1.0) * 18.0
-    s_pblh = np.clip((900.0 - pblh_s) / 780.0, 0.0, 1.0) * 12.0
-
-    s_inv = (
-        np.clip(np.nan_to_num(np.asarray(inv_500, dtype=float), nan=0.0) / 4.0, 0.0, 1.0) * 10.0
-        if inv_500 is not None else np.zeros_like(t_s)
-    )
-    s_qc = (
-        np.clip(np.nan_to_num(np.asarray(qc_low_gkg, dtype=float), nan=0.0) / 0.15, 0.0, 1.0) * 20.0
-        if qc_low_gkg is not None else np.zeros_like(t_s)
-    )
-    rain_damp = (
-        np.where(np.nan_to_num(np.asarray(d_tot, dtype=float), nan=0.0) >= 2.5, 10.0, 0.0)
-        if d_tot is not None else np.zeros_like(t_s)
-    )
-
-    score = np.clip(s_rh + s_spread + s_wind + s_pblh + s_inv + s_qc - rain_damp, 0.0, 100.0)
-
-    if landmask is not None:
-        lm = np.asarray(landmask, dtype=float)
-        score = np.where(lm >= 0.5, score, np.nan)
-    return score
-
-
-def plot_fog_field(lon, lat, fog_idx, t2_c, segs, city_grid, main_title, sub_title, footer, out_path, landmask=None):
-    import matplotlib.patheffects as pe
-    from matplotlib.colorbar import ColorbarBase
-
-    levels = [0, 20, 40, 55, 70, 85, 100]
-    colors = ["#fbfcfe", "#cfe5f2", "#fde97b", "#f5ae19", "#be75f0", "#6c1ea3"]
-    cmap = ListedColormap(colors)
-    norm = BoundaryNorm(levels, cmap.N, clip=True)
-
-    fig = plt.figure(figsize=(10.8, 8.2), facecolor="#f6f8fb")
-    ax = fig.add_axes([0.10, 0.215, 0.80, 0.635], facecolor="#ffffff")
-
-    fig.text(0.5, 0.942, main_title, ha="center", va="center", fontsize=15.5, fontweight="bold", color="#0f172a")
-    fig.text(0.5, 0.896, sub_title, ha="center", va="center", fontsize=10.6, color="#475569")
-
-    fog_plot = np.where(np.isfinite(fog_idx), np.clip(fog_idx, 0.0, 100.0), np.nan)
-    ax.contourf(lon, lat, fog_plot, levels=levels, cmap=cmap, norm=norm, extend="neither", zorder=2)
-
-    # Mor duz cizgi: Yogun Pus / Sis esigi (70)
-    finite_fog = fog_plot[np.isfinite(fog_plot)]
-    if finite_fog.size and float(np.min(finite_fog)) < 70.0 < float(np.max(finite_fog)):
-        ax.contour(lon, lat, fog_plot, levels=[70.0], colors=["#6c1ea3"], linewidths=0.95, linestyles="-", zorder=3.2)
-
-    # Mavi kesikli cizgi: 0 C (Kiragi / Donan Pus siniri)
-    if t2_c is not None:
-        t_arr = np.asarray(t2_c, dtype=float)
-        fin_t = t_arr[np.isfinite(t_arr)]
-        if fin_t.size and float(np.min(fin_t)) <= 0.0 <= float(np.max(fin_t)):
-            ax.contour(lon, lat, t_arr, levels=[0.0], colors=["#0284c7"], linewidths=1.15, linestyles="--", zorder=3.5)
-
-    _draw_geo_segs(ax, segs, color="#0f172a", lw=0.65, zorder=4)
-
-    # Sehir noktalari ve etiketler (Ankara vurgulu)
-    stroke = [pe.withStroke(linewidth=2.3, foreground="#ffffff")]
-    ank_txt = None
-    best_city = None
-    best_val = -1.0
-
-    for cname, cx, cy, iy, ix in city_grid:
-        val = float(fog_idx[iy, ix]) if np.isfinite(fog_idx[iy, ix]) else None
-        if val is not None and val > best_val:
-            best_val = val
-            best_city = (cname, val)
-        if cname == "Ankara" and val is not None:
-            ank_txt = f"Ankara: {_fog_cat_label(val)} (%{int(round(val))})"
-
-        if cname == "Ankara":
-            ax.scatter([cx], [cy], s=40, facecolor="#0f172a", edgecolor="#ffffff", linewidth=1.2, zorder=6)
-            ax.annotate(
-                "Ankara", (cx, cy), xytext=(7, 5), textcoords="offset points",
-                fontsize=8.3, fontweight="bold", color="#0f172a", zorder=7,
-                bbox=dict(boxstyle="round,pad=0.18", facecolor="#ffffff", edgecolor="#0f172a", linewidth=0.9, alpha=0.95),
-            )
-        elif cname in FOG_LABEL_CITIES:
-            ax.scatter([cx], [cy], s=11, facecolor="#0f172a", edgecolor="#ffffff", linewidth=0.6, zorder=5)
-            ax.annotate(
-                cname, (cx, cy), xytext=(4, 3), textcoords="offset points",
-                fontsize=7.3, fontweight="bold", color="#0f172a", path_effects=stroke, zorder=6,
-            )
-
-    # Sol ust ozet rozeti
-    if landmask is not None:
-        land_vals = fog_idx[np.asarray(landmask, dtype=float) >= 0.5]
-        land_vals = land_vals[np.isfinite(land_vals)]
-    else:
-        land_vals = finite_fog
-    pct_dense = (100.0 * float(np.sum(land_vals >= 70.0)) / land_vals.size) if land_vals.size else 0.0
-
-    summary_parts = [f"Kara Yoğun Pus/Sis Alanı: %{pct_dense:.1f}"]
-    if ank_txt:
-        summary_parts.append(ank_txt)
-    if best_city:
-        summary_parts.append(f"En Riskli: {best_city[0]} ({_fog_cat_label(best_city[1])})")
-
-    ax.text(
-        0.015, 0.978, "  |  ".join(summary_parts),
-        transform=ax.transAxes, ha="left", va="top",
-        fontsize=8.2, fontweight="bold", color="#0f172a", zorder=8,
-        bbox=dict(boxstyle="round,pad=0.28", facecolor="#ffffff", edgecolor="#475569", linewidth=0.85, alpha=0.94),
-    )
-
-    ax.set_xlim(float(np.nanmin(lon)), float(np.nanmax(lon)))
-    ax.set_ylim(float(np.nanmin(lat)), float(np.nanmax(lat)))
-    ax.set_aspect(1.0 / max(np.cos(np.radians(float(np.nanmean(lat)))), 0.1))
-    ax.grid(True, linestyle="--", linewidth=0.55, color="#94a3b8", alpha=0.45, zorder=1)
-    ax.set_xlabel("Boylam (°D)", fontsize=9.8, color="#1e293b", labelpad=5)
-    ax.set_ylabel("Enlem (°K)", fontsize=9.8, color="#1e293b", labelpad=5)
-    ax.tick_params(labelsize=8.6, colors="#334155")
-    for sp in ax.spines.values():
-        sp.set_edgecolor("#1e293b")
-        sp.set_linewidth(0.95)
-
-    # Yatay 6 esit bolmeli renk cubugu (altta)
-    cax = fig.add_axes([0.11, 0.118, 0.78, 0.025])
-    eq_norm = BoundaryNorm([0, 1, 2, 3, 4, 5, 6], cmap.N)
-    cb = ColorbarBase(cax, cmap=cmap, norm=eq_norm, orientation="horizontal", ticks=[0.5, 1.5, 2.5, 3.5, 4.5, 5.5])
-    cb.set_ticklabels([
-        "Açık\n(>10 km)",
-        "Zayıf Eğilim\n(7–10 km)",
-        "Hafif Pus\n(5–7 km)",
-        "Orta Pus\n(2–5 km)",
-        "Yoğun Pus\n(1–2 km)",
-        "Sis\n(<1 km)",
-    ])
-    cb.ax.tick_params(length=0, labelsize=8.3, pad=4, colors="#0f172a")
-    cb.outline.set_edgecolor("#334155")
-    cb.outline.set_linewidth(0.85)
-
-    # Aciklama satiri ve alt bilgi satiri (cakismadan ayrik)
-    fig.text(
-        0.5, 0.044,
-        "Pus / Sis İndeksi  —  Mavi Kesikli: 0°C (Kırağı / Donan Pus Sınırı)  |  Mor Düz: Yoğun Pus/Sis Eşiği (70)  |  Görüş yaklaşık",
-        ha="center", va="center", fontsize=8.0, color="#1e293b",
-    )
-    fig.text(0.5, 0.017, footer, ha="center", va="center", fontsize=7.6, color="#64748b")
-
-    save_webp(fig, out_path, facecolor="#f6f8fb")
-
-
 def main():
     run_date = os.environ["RUN_DATE"]
     run_hour = os.environ["RUN_HOUR"]
@@ -954,7 +755,7 @@ def main():
     run_id   = f"{run_date}_{run_hour}z_00_24"
 
     base_out = os.path.join(site_dir, "data", run_id)
-    for p in ["radar", "rain", "snow", "t2m", "fog", "sgwx", "conv", "wind", "gust",
+    for p in ["radar", "rain", "snow", "t2m", "sgwx", "conv", "wind", "gust",
               "mslp", "oraj", "graupel", "cloudtype", "rh500", "aqi"]:
         os.makedirs(os.path.join(base_out, p), exist_ok=True)
 
@@ -1308,62 +1109,6 @@ def main():
         else:
             print(f"UYARI: {fname} graupel atlandi (QGRAUP degiskeni bulunamadi)")
 
-        if t2_c is not None:
-            try:
-                fog_lm = (
-                    np.asarray(np.ma.filled(ds.variables["LANDMASK"][0, :, :], 1.0), dtype=float)
-                    if "LANDMASK" in ds.variables else None
-                )
-                z_agl = None
-                if "PH" in ds.variables and "PHB" in ds.variables and hgt is not None:
-                    ph_tot = (
-                        np.asarray(np.ma.filled(ds.variables["PH"][0, :, :, :], np.nan), dtype=float)
-                        + np.asarray(np.ma.filled(ds.variables["PHB"][0, :, :, :], np.nan), dtype=float)
-                    ) / 9.80665
-                    z_agl = 0.5 * (ph_tot[:-1, :, :] + ph_tot[1:, :, :]) - np.asarray(hgt, dtype=float)[None, :, :]
-
-                inv_500 = None
-                if p_3d is not None and t_pert_3d is not None:
-                    t_c_3d = (t_pert_3d + 300.0) * np.power(p_3d / 100000.0, 0.2854) - 273.15
-                    t_c_3d = np.asarray(np.ma.filled(t_c_3d, np.nan), dtype=float)
-                    if z_agl is not None and z_agl.shape == t_c_3d.shape:
-                        low_mask = (z_agl >= 0.0) & (z_agl <= 500.0)
-                    elif psfc is not None:
-                        low_mask = (np.asarray(psfc, dtype=float)[None, :, :] - p_3d) <= 5500.0
-                    else:
-                        low_mask = np.zeros_like(t_c_3d, dtype=bool)
-                        low_mask[:4, :, :] = True
-                    t_low_max = np.max(np.where(low_mask & np.isfinite(t_c_3d), t_c_3d, -999.0), axis=0)
-                    t_low_max = np.where(t_low_max > -500.0, t_low_max, t2_c)
-                    inv_500 = np.maximum(t_low_max - t2_c, 0.0)
-
-                qc_low_gkg = None
-                has_qc = "QCLOUD" in ds.variables
-                if has_qc:
-                    qc_3d = np.asarray(np.ma.filled(ds.variables["QCLOUD"][0, :, :, :], 0.0), dtype=float) * 1000.0
-                    if z_agl is not None and z_agl.shape == qc_3d.shape:
-                        qc_mask = (z_agl >= 0.0) & (z_agl <= 500.0)
-                        qc_low_gkg = np.max(np.where(qc_mask, qc_3d, 0.0), axis=0)
-                    else:
-                        qc_low_gkg = np.max(qc_3d[:4, :, :], axis=0)
-
-                fog_idx = compute_fog_index(
-                    t2_c, rh2, wind_kmh, pblh,
-                    inv_500=inv_500, qc_low_gkg=qc_low_gkg, d_tot=d_tot, landmask=fog_lm
-                )
-                fog_title = f"WRF-ARW (9 km | {run_hour}Z) - Batı Türkiye Pus ve Sis Tahmini"
-                fog_sub = f"{start_dt.day} {AYLAR[start_dt.month]} {run_hour}Z  |  +{lead_h:02d}h  |  {tsi.strftime('%d.%m.%Y %H:%M')} TSİ ({t_str} UTC)"
-                girdi = "RH2, T2-Td2, 10m Rüzgar, PBLH, 0-500m İnv." + (", QCLOUD" if has_qc else "")
-                fog_footer = f"Başlangıç: {start_dt.strftime('%Y-%m-%d_%H:%M:%S')} UTC  |  Geçerlilik: {t_str} UTC  |  Girdi: {girdi}"
-
-                plot_fog_field(
-                    lon, lat, fog_idx, t2_c, segs, city_grid,
-                    fog_title, fog_sub, fog_footer,
-                    os.path.join(base_out, "fog", fname), landmask=fog_lm
-                )
-            except Exception as e:
-                print(f"UYARI: {fname} fog atlandi ({e})")
-
         frames_meta.append({
             "file": fname,
             "lead": f"+{lead_h:02d}h",
@@ -1409,7 +1154,6 @@ def main():
             {"id": "rain",      "name": "Toplam Yağış",               "unit": "mm"},
             {"id": "snow",      "name": "Toplam Kar",                 "unit": "mm"},
             {"id": "t2m",       "name": "2m Sıcaklık",                "unit": "°C"},
-            {"id": "fog",       "name": "Pus ve Sis Tahmini",         "unit": "indeks"},
             {"id": "graupel",   "name": "Graupel (Bulut İçi)",        "unit": "g/kg"},
             {"id": "sgwx",      "name": "SGWX (Yağış Tipi & Şiddet)", "unit": "tip"},
             {"id": "conv",      "name": "Konvektif / Stratiform",     "unit": "tip"},

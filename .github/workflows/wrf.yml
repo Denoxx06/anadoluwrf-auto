@@ -224,6 +224,14 @@ jobs:
           path: site/data
           key: site-data-${{ github.run_id }}
 
+      - name: Mevcut Ankara 3km verisini koru (site/ankara_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/ankara_data
+          key: ankara-data-keep-${{ github.run_id }}
+          restore-keys: |
+            ankara-data-
+
       - name: anadoluwrf.org (Cloudflare) uzerine yayinla
         uses: cloudflare/wrangler-action@v3
         with:

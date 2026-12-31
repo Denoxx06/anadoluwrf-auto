@@ -1,11 +1,11 @@
 name: AnadoluWRF 00Z-06Z-12Z-18Z Auto Run
 
 on:
-  schedule:
-    - cron: '40 0 * * *'   # 18Z run (03:40 TSI - bir onceki gunun 18Z'si)
-    - cron: '50 7 * * *'   # 00Z run (10:50 TSI)
-    - cron: '40 12 * * *'  # 06Z run (15:40 TSI)
-    - cron: '40 19 * * *'  # 12Z run (22:40 TSI)
+  # schedule:
+    # - cron: '40 0 * * *'   # 18Z run (03:40 TSI - bir onceki gunun 18Z'si)
+    # - cron: '50 7 * * *'   # 00Z run (10:50 TSI)
+    # - cron: '40 12 * * *'  # 06Z run (15:40 TSI)
+    # - cron: '40 19 * * *'  # 12Z run (22:40 TSI)
   workflow_dispatch:
     inputs:
       run_date:

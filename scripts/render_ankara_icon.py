@@ -67,6 +67,32 @@ def save_webp(fig, out_path, facecolor="#0b1120"):
     os.remove(tmp_png)
 
 
+def interp_level_3d(p_3d, field_3d, target_pa):
+    log_p = np.log(np.maximum(p_3d, 100.0))
+    log_t = np.log(target_pa)
+    nz, ny, nx = p_3d.shape
+    out = np.full((ny, nx), np.nan, dtype=float)
+    for k in range(nz - 1):
+        p_bot = log_p[k]
+        p_top = log_p[k + 1]
+        in_layer = (p_bot >= log_t) & (p_top <= log_t) & np.isnan(out)
+        if np.any(in_layer):
+            w = (log_t - p_bot[in_layer]) / np.where(p_top[in_layer] != p_bot[in_layer], p_top[in_layer] - p_bot[in_layer], 1.0)
+            out[in_layer] = field_3d[k][in_layer] + w * (field_3d[k + 1][in_layer] - field_3d[k][in_layer])
+    still_nan = np.isnan(out)
+    if np.any(still_nan):
+        out[still_nan] = field_3d[0][still_nan]
+    return out
+
+
+def compute_dewpoint_2m(q2, psfc_pa, t2_c):
+    q = np.maximum(q2, 1e-7)
+    e_hpa = (q * (psfc_pa / 100.0)) / (0.622 + 0.378 * q)
+    ln_ratio = np.log(np.maximum(e_hpa, 1e-4) / 6.112)
+    td = (243.5 * ln_ratio) / (17.67 - ln_ratio)
+    return np.minimum(td, t2_c)
+
+
 def setup_base_map(lon, lat, segs, main_title, sub_title):
     fig, ax = plt.subplots(figsize=(9.2, 7.6), facecolor="#0b1120")
     ax.set_facecolor("#0f172a")
@@ -146,20 +172,21 @@ def plot_snow(lon, lat, snow_mm, segs, main_title, sub_title, out_path):
     save_webp(fig, out_path)
 
 
-def plot_t2m(lon, lat, t2_c, segs, main_title, sub_title, out_path):
-    levels = np.arange(-18, 34, 2)
+def plot_temp_field(lon, lat, field_c, levels, ticks, cbar_label, segs, main_title, sub_title, out_path, extra_iso=None):
     fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title)
-    cf = ax.contourf(lon, lat, t2_c, levels=levels, cmap="turbo", extend="both", zorder=3)
-    cs0 = ax.contour(lon, lat, t2_c, levels=[0.0], colors="#ffffff", linewidths=1.3, linestyles="--", zorder=4)
+    cf = ax.contourf(lon, lat, field_c, levels=levels, cmap="turbo", extend="both", zorder=3)
+    cs0 = ax.contour(lon, lat, field_c, levels=[0.0], colors="#ffffff", linewidths=1.35, linestyles="--", zorder=4)
     ax.clabel(cs0, fmt="0°C", fontsize=8, colors="#ffffff")
-    cb = fig.colorbar(cf, ax=ax, fraction=0.036, pad=0.02, ticks=np.arange(-16, 33, 4))
-    cb.set_label("2m Sıcaklık (°C)", color="#e2e8f0", fontsize=9.5)
+    if extra_iso is not None:
+        cs_ex = ax.contour(lon, lat, field_c, levels=[extra_iso], colors="#38bdf8", linewidths=1.2, linestyles="-.", zorder=4)
+        ax.clabel(cs_ex, fmt=f"{int(extra_iso)}°C", fontsize=8, colors="#38bdf8")
+    cb = fig.colorbar(cf, ax=ax, fraction=0.036, pad=0.02, ticks=ticks)
+    cb.set_label(cbar_label, color="#e2e8f0", fontsize=9.5)
     cb.ax.yaxis.set_tick_params(color="#cbd5e1", labelcolor="#cbd5e1", labelsize=8.5)
     save_webp(fig, out_path)
 
 
 def compute_sgwx(d_tot, d_sn, t2_c):
-    # 0: yok, 1: hafif yagmur, 2: orta-kuvvetli yagmur, 3: kky, 4: hafif kar, 5: orta-yogun kar
     out = np.zeros_like(d_tot, dtype=np.int16)
     wet = d_tot >= 0.1
     if not np.any(wet):
@@ -213,7 +240,7 @@ def main():
     run_id = f"{run_date}_{run_hour}Z"
     data_root = os.path.join(site_dir, "ankara_data")
     base_out = os.path.join(data_root, run_id)
-    for sub in ("sgwx", "t2m", "snow", "rain"):
+    for sub in ("sgwx", "t2m", "dp2m", "t850", "snow", "rain"):
         os.makedirs(os.path.join(base_out, sub), exist_ok=True)
 
     segs = load_geojson_segments(geojson_path)
@@ -234,6 +261,15 @@ def main():
             lon = np.array(ds.variables["XLONG"][0], dtype=float)
             lat = np.array(ds.variables["XLAT"][0], dtype=float)
             t2_c = np.array(ds.variables["T2"][0], dtype=float) - 273.15
+            q2 = np.array(ds.variables["Q2"][0], dtype=float)
+            psfc = np.array(ds.variables["PSFC"][0], dtype=float)
+            dp2_c = compute_dewpoint_2m(q2, psfc, t2_c)
+
+            p_3d = np.array(ds.variables["P"][0], dtype=float) + np.array(ds.variables["PB"][0], dtype=float)
+            theta_3d = np.array(ds.variables["T"][0], dtype=float) + 300.0
+            t_3d_c = theta_3d * ((p_3d / 100000.0) ** 0.2854) - 273.15
+            t850_c = interp_level_3d(p_3d, t_3d_c, 85000.0)
+
             rainnc = np.array(ds.variables["RAINNC"][0], dtype=float)
             rainc = np.array(ds.variables["RAINC"][0], dtype=float) if "RAINC" in ds.variables else 0.0
             tot_rain = np.maximum(rainnc + rainc, 0.0)
@@ -256,7 +292,12 @@ def main():
 
         sgwx_map = compute_sgwx(d_tot, d_sn, t2_c)
         plot_sgwx(lon, lat, sgwx_map, segs, f"SGWX (Yağış Tipi) | {time_tag}", sub_tag, os.path.join(base_out, "sgwx", fname))
-        plot_t2m(lon, lat, t2_c, segs, f"2m Sıcaklık | {time_tag}", sub_tag, os.path.join(base_out, "t2m", fname))
+        plot_temp_field(lon, lat, t2_c, np.arange(-18, 34, 2), np.arange(-16, 33, 4), "2m Sıcaklık (°C)",
+                        segs, f"2m Sıcaklık | {time_tag}", sub_tag, os.path.join(base_out, "t2m", fname))
+        plot_temp_field(lon, lat, dp2_c, np.arange(-20, 26, 2), np.arange(-20, 25, 4), "2m Çiğ Noktası (°C)",
+                        segs, f"2m Çiğ Noktası (DP) | {time_tag}", sub_tag, os.path.join(base_out, "dp2m", fname))
+        plot_temp_field(lon, lat, t850_c, np.arange(-24, 28, 2), np.arange(-24, 27, 4), "850 hPa Sıcaklık (°C)",
+                        segs, f"850 hPa Sıcaklık | {time_tag}", sub_tag, os.path.join(base_out, "t850", fname), extra_iso=-8.0)
         plot_snow(lon, lat, snownc, segs, f"Toplam Kar | {time_tag}", sub_tag, os.path.join(base_out, "snow", fname))
         plot_rain(lon, lat, tot_rain, segs, f"Toplam Yağış | {time_tag}", sub_tag, os.path.join(base_out, "rain", fname))
 
@@ -274,12 +315,14 @@ def main():
         "id": run_id,
         "label": f"{start_dt.day} {AYLAR_UZUN[start_dt.month]} {start_dt.year} {run_hour}Z ({range_str})",
         "resolution": "3 km",
-        "boundary": f"{start_dt.day} {AYLAR[start_dt.month]} {run_hour}Z ICON-EU 0.0625°",
+        "boundary": f"{start_dt.day} {AYLAR[start_dt.month]} {run_hour}Z ICON-EU v1",
         "range": range_str,
         "updated": now_tsi.strftime("%d.%m.%Y %H:%M"),
         "params": [
             {"id": "sgwx", "name": "SGWX (Yağış Tipi & Şiddet)", "unit": "tip"},
             {"id": "t2m",  "name": "2m Sıcaklık",                "unit": "°C"},
+            {"id": "dp2m", "name": "2m Çiğ Noktası (DP)",        "unit": "°C"},
+            {"id": "t850", "name": "850 hPa Sıcaklık",           "unit": "°C"},
             {"id": "snow", "name": "Toplam Kar",                 "unit": "mm"},
             {"id": "rain", "name": "Toplam Yağış",               "unit": "mm"},
         ],
@@ -307,7 +350,7 @@ def main():
 
     with open(man_path, "w", encoding="utf-8") as f:
         json.dump({"runs": runs}, f, ensure_ascii=False, indent=2)
-    print(f"Ankara 3km haritalari ve manifest.json hazir ({len(runs)} kosu):", man_path)
+    print(f"Ankara 3km (6 katman) haritalari ve manifest.json hazir ({len(runs)} kosu):", man_path)
 
 
 if __name__ == "__main__":

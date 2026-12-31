@@ -57,8 +57,8 @@ jobs:
       - name: Sistem ve Python paketlerini kur
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libeccodes-tools libnetcdf-dev libnetcdff-dev openmpi-bin libopenmpi-dev csh python3-pip
-          pip3 install -q netCDF4 numpy matplotlib pillow
+          sudo apt-get install -y -qq libeccodes-dev libeccodes-tools libnetcdf-dev libnetcdff-dev openmpi-bin libopenmpi-dev csh python3-pip
+          pip3 install -q eccodes scipy netCDF4 numpy matplotlib pillow
 
       - name: Mevcut WRF-WPS onbellegini yukle
         id: cache-wrf
@@ -78,7 +78,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: icon_eu_data
-          key: icon-eu-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
+          key: icon-eu-v1-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
 
       - name: ICON-EU verisini indir (0-24h)
         if: steps.cache-icon.outputs.cache-hit != 'true'
@@ -89,7 +89,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: icon_eu_data
-          key: icon-eu-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
+          key: icon-eu-v1-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
 
       - name: WPS (ungrib + metgrid) calistir
         run: |

@@ -275,19 +275,3 @@ jobs:
           else
             echo "## ✅ AtmosferTürk R2 Aktarımı Başarılı" >> "$GITHUB_STEP_SUMMARY"
           fi
-
-      - name: X hesabında paylaş
-        continue-on-error: true
-        env:
-          X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
-          X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
-          X_REFRESH_TOKEN: ${{ secrets.X_REFRESH_TOKEN }}
-          RUN_LABEL: "9 km"
-        run: python3 post_to_x.py
-
-      - name: Yeni X Refresh Token kaydet
-        if: env.NEW_X_REFRESH_TOKEN != ''
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
-        run: gh secret set X_REFRESH_TOKEN --body "$NEW_X_REFRESH_TOKEN"

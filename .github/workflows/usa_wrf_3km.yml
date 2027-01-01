@@ -2,7 +2,7 @@ name: USA West WRF 3km (GFS 0.25) Auto Run
 
 on:
   schedule:
-    - cron: '25 4,10,16,22 * * *'
+    # - cron: '25 4,10,16,22 * * *'
   workflow_dispatch:
     inputs:
       run_date:

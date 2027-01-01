@@ -191,14 +191,6 @@ jobs:
             usa-data-
 
 
-      - name: Mevcut Izlanda 4km verisini koru (site/iceland_data)
-        uses: actions/cache/restore@v4
-        with:
-          path: site/iceland_data
-          key: iceland-data-keep-${{ github.run_id }}
-          restore-keys: |
-            iceland-data-
-
       - name: anadoluwrf.org (Cloudflare) uzerine yayinla
         uses: cloudflare/wrangler-action@v3
         with:

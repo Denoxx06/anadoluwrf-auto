@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>İzlanda WRF 3 km (ICON-EU) — AnadoluWRF</title>
+  <style>
+    :root {
+      --bg: #0b1120; --panel: #111827; --panel-hover: #1e293b;
+      --border: #1f2937; --text: #f8fafc; --muted: #94a3b8;
+      --accent: #38bdf8; --accent-dark: #0284c7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; min-height: 100vh; display: flex; flex-direction: column; }
+    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border); }
+    .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand h1 { font-size: 19px; font-weight: 700; }
+    .badge { background: #0284c7; color: #fff; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; }
+    .badge-icon { background: #7c3aed; }
+    .nav-link { text-decoration: none; color: #e2e8f0; background: #1e293b; border: 1px solid #334155; padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; transition: .15s; }
+    .nav-link:hover { background: #334155; }
+    .run-box { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+    select { background: #0f172a; color: var(--text); border: 1px solid #334155; border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+    .layout { display: grid; grid-template-columns: 260px 1fr; flex: 1; }
+    aside { background: var(--panel); border-right: 1px solid var(--border); padding: 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+    .sec-title { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 4px 0 4px 4px; }
+    .param-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: transparent; color: var(--text); border: 1px solid transparent; border-radius: 10px; padding: 10px 12px; font-size: 13.5px; cursor: pointer; text-align: left; }
+    .param-btn:hover { background: var(--panel-hover); }
+    .param-btn.active { background: rgba(56,189,248,.14); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .param-unit { font-size: 11.5px; color: var(--muted); }
+    .info-card { margin-top: auto; background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 12px; color: var(--muted); line-height: 1.55; }
+    .info-card strong { color: var(--text); }
+    main { padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+    .stage { width: 100%; max-width: 1080px; min-height: 460px; background: #0f172a; border: 1px solid var(--border); border-radius: 12px; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 10px; }
+    .stage img { max-width: 100%; max-height: 74vh; height: auto; border-radius: 6px; }
+    .status-msg { color: var(--muted); font-size: 14px; text-align: center; padding: 24px; }
+    .controls { width: 100%; max-width: 1080px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+    .ctrl-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+    .btn-group { display: flex; align-items: center; gap: 6px; }
+    .ctrl-btn { background: #1e293b; color: var(--text); border: 1px solid #334155; border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
+    .ctrl-btn:hover { background: #334155; }
+    .ctrl-btn.primary { background: var(--accent-dark); border-color: var(--accent); min-width: 92px; font-weight: 600; }
+    .time-readout { font-size: 13.5px; font-weight: 600; color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .step-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+    .pill { background: #0f172a; color: var(--muted); border: 1px solid #1e293b; border-radius: 6px; padding: 4px 8px; font-size: 11.5px; cursor: pointer; }
+    .pill.active { background: var(--accent-dark); color: #fff; border-color: var(--accent); font-weight: 600; }
+    @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid var(--border); } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>İzlanda WRF</h1>
+      <span class="badge">3 km</span>
+      <span class="badge badge-icon">ICON-EU</span>
+      <a class="nav-link" href="index.html">← Batı WRF (9 km)</a>
+    </div>
+    <div class="run-box">
+      <label for="runSelect">Koşu (Run):</label>
+      <select id="runSelect"></select>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="sec-title">Parametreler</div>
+      <div id="paramList"></div>
+      <div class="info-card" id="runMeta">Yükleniyor...</div>
+    </aside>
+
+    <main>
+      <div class="stage">
+        <img id="mapImg" alt="İzlanda WRF 3km Harita" style="display:none;" />
+        <div class="status-msg" id="statusMsg">Harita yükleniyor...</div>
+      </div>
+
+      <div class="controls">
+        <div class="ctrl-top">
+          <div class="btn-group">
+            <button class="ctrl-btn" id="prevBtn">◀</button>
+            <button class="ctrl-btn primary" id="playBtn">▶ Oynat</button>
+            <button class="ctrl-btn" id="nextBtn">▶</button>
+            <select id="speedSelect">
+              <option value="950">Yavaş</option>
+              <option value="650" selected>Normal</option>
+              <option value="350">Hızlı</option>
+            </select>
+          </div>
+          <div class="time-readout" id="timeReadout">—</div>
+        </div>
+        <input type="range" id="timeSlider" min="0" max="0" value="0" />
+        <div class="step-pills" id="stepPills"></div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    let manifest = null, currentRun = null, currentParam = null, currentIdx = 0, timer = null;
+    const runSelect = document.getElementById("runSelect");
+    const paramList = document.getElementById("paramList");
+    const runMeta = document.getElementById("runMeta");
+    const mapImg = document.getElementById("mapImg");
+    const statusMsg = document.getElementById("statusMsg");
+    const timeSlider = document.getElementById("timeSlider");
+    const timeReadout = document.getElementById("timeReadout");
+    const stepPills = document.getElementById("stepPills");
+    const playBtn = document.getElementById("playBtn");
+    const speedSelect = document.getElementById("speedSelect");
+
+    function stopPlay() {
+      if (timer) { clearInterval(timer); timer = null; }
+      playBtn.textContent = "▶ Oynat";
+    }
+
+    function showFrame(idx) {
+      if (!currentRun || !currentParam || !currentRun.frames.length) return;
+      currentIdx = (idx + currentRun.frames.length) % currentRun.frames.length;
+      const f = currentRun.frames[currentIdx];
+      timeSlider.value = currentIdx;
+      timeReadout.textContent = `${f.lead} | ${f.utc} (${f.tsi})`;
+      document.querySelectorAll(".pill").forEach((el, i) => el.classList.toggle("active", i === currentIdx));
+      mapImg.src = `iceland_data/${currentRun.id}/${currentParam.id}/${f.file}`;
+      mapImg.style.display = "block";
+      statusMsg.style.display = "none";
+    }
+
+    function selectParam(p) {
+      currentParam = p;
+      document.querySelectorAll("#paramList .param-btn").forEach((el) => el.classList.toggle("active", el.dataset.id === p.id));
+      showFrame(currentIdx);
+    }
+
+    function selectRun(run) {
+      stopPlay();
+      currentRun = run;
+      runSelect.value = run.id;
+      runMeta.innerHTML = `<strong>Domain:</strong> İzlanda 4 km (95×85)<br><strong>Sınır Verisi:</strong> ${run.boundary}<br><strong>Aralık:</strong> ${run.range}<br><strong>Güncelleme:</strong> ${run.updated}<br><span style="font-size:11px;">Kısayol: ←/→ saat, Boşluk oynat</span>`;
+      paramList.innerHTML = "";
+      run.params.forEach((p) => {
+        const btn = document.createElement("button");
+        btn.className = "param-btn";
+        btn.dataset.id = p.id;
+        btn.innerHTML = `<span>${p.name}</span><span class="param-unit">${p.unit}</span>`;
+        btn.onclick = () => selectParam(p);
+        paramList.appendChild(btn);
+      });
+      stepPills.innerHTML = "";
+      timeSlider.max = Math.max(0, run.frames.length - 1);
+      run.frames.forEach((f, i) => {
+        const pill = document.createElement("button");
+        pill.className = "pill";
+        pill.textContent = f.short;
+        pill.onclick = () => { stopPlay(); showFrame(i); };
+        stepPills.appendChild(pill);
+      });
+      const keepParam = currentParam ? run.params.find((x) => x.id === currentParam.id) : null;
+      selectParam(keepParam || run.params[0]);
+    }
+
+    document.getElementById("prevBtn").onclick = () => { stopPlay(); showFrame(currentIdx - 1); };
+    document.getElementById("nextBtn").onclick = () => { stopPlay(); showFrame(currentIdx + 1); };
+    timeSlider.oninput = (e) => { stopPlay(); showFrame(Number(e.target.value)); };
+    playBtn.onclick = () => {
+      if (timer) { stopPlay(); return; }
+      playBtn.textContent = "❚❚ Durdur";
+      timer = setInterval(() => showFrame(currentIdx + 1), Number(speedSelect.value));
+    };
+    speedSelect.onchange = () => { if (timer) { stopPlay(); playBtn.click(); } };
+    runSelect.onchange = (e) => { const found = manifest.runs.find((r) => r.id === e.target.value); if (found) selectRun(found); };
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { stopPlay(); showFrame(currentIdx - 1); }
+      else if (e.key === "ArrowRight") { stopPlay(); showFrame(currentIdx + 1); }
+      else if (e.key === " ") { e.preventDefault(); playBtn.click(); }
+    });
+
+    fetch("iceland_data/manifest.json?v=" + Date.now())
+      .then((r) => { if (!r.ok) throw new Error("Henüz İzlanda 4 km koşusu yayınlanmadı."); return r.json(); })
+      .then((data) => {
+        manifest = data;
+        runSelect.innerHTML = "";
+        data.runs.forEach((r) => {
+          const opt = document.createElement("option");
+          opt.value = r.id;
+          opt.textContent = r.label;
+          runSelect.appendChild(opt);
+        });
+        if (data.runs.length) selectRun(data.runs[0]);
+        else statusMsg.textContent = "Henüz İzlanda 4 km koşusu yayınlanmadı.";
+      })
+      .catch((err) => { statusMsg.textContent = err.message; });
+  </script>
+</body>
+</html>

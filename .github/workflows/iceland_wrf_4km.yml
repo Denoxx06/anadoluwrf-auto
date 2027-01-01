@@ -1,4 +1,4 @@
-name: UK WRF 3km (ICON-EU) Auto Run
+name: Iceland WRF 4km (ICON-EU)
 
 on:
   schedule:

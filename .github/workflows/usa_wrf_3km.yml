@@ -1,0 +1,166 @@
+name: USA West WRF 3km (NAM 12km) Auto Run
+
+on:
+  schedule:
+    - cron: '25 2,8,14,20 * * *'
+  workflow_dispatch:
+    inputs:
+      run_date:
+        description: 'Run tarihi (YYYYMMDD, bos birakilirsa otomatik)'
+        required: false
+      run_hour:
+        description: 'Run saati (00, 06, 12 veya 18)'
+        required: false
+
+concurrency:
+  group: anadoluwrf-usa-nam-run
+  cancel-in-progress: false
+
+jobs:
+  run-usa-wrf:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - name: Depoyu cek
+        uses: actions/checkout@v4
+
+      - name: Sistem ve Python paketlerini kur
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libeccodes-dev libeccodes-tools libnetcdf-dev libnetcdff-dev openmpi-bin libopenmpi-dev csh python3-pip
+          pip3 install -q eccodes scipy netCDF4 numpy matplotlib pillow requests
+
+      - name: Mevcut WRF-WPS onbellegini yukle
+        id: cache-wrf
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/wrf_bin
+          key: wrf-wps-v4.6-ubuntu22
+
+      - name: WRF-WPS onbellek kontrolu
+        if: steps.cache-wrf.outputs.cache-hit != 'true'
+        run: |
+          echo "HATA: wrf-wps-v4.6-ubuntu22 onbellegi bulunamadi!"
+          exit 1
+
+      - name: NAM 12km verisini indir (0-24h)
+        env:
+          RUN_DATE: ${{ github.event.inputs.run_date }}
+          RUN_CYCLE: ${{ github.event.inputs.run_hour }}
+        run: |
+          python3 scripts/fetch_nam_usa.py nam_data
+          CYC=$(cat nam_data/cycle.txt)
+          echo "RUN_DATE=${CYC:0:8}" >> $GITHUB_ENV
+          echo "RUN_HOUR=${CYC:8:2}" >> $GITHUB_ENV
+          echo "Secilen USA NAM 12km run: ${CYC:0:8} ${CYC:8:2}Z"
+
+      - name: WPS (ungrib + metgrid) calistir
+        run: |
+          cd ~/wrf_bin/WPS
+          rm -f GRIBFILE.* FILE:* PFILE:* met_em.d01.* geo_em.d01.nc Vtable
+          cp "$GITHUB_WORKSPACE/config/usa_nam/geo_em.d01.nc" .
+          cp "$GITHUB_WORKSPACE/config/usa_nam/namelist.wps" .
+          cp "$GITHUB_WORKSPACE/config/usa_nam/namelist.input" .
+          ln -sf ungrib/Variable_Tables/Vtable.NAM Vtable
+          python3 "$GITHUB_WORKSPACE/scripts/update_namelists.py"
+          ./link_grib.csh "$GITHUB_WORKSPACE/nam_data/nam."
+          ./ungrib.exe
+          ./metgrid.exe
+
+      - name: WRF (real + wrf) calistir
+        run: |
+          cd ~/wrf_bin/WRF/run
+          rm -f met_em.d01.* wrfinput_d01 wrfbdy_d01 wrfout_d01_* rsl.*
+          ln -sf ~/wrf_bin/WPS/met_em.d01.* .
+          cp "$GITHUB_WORKSPACE/config/usa_nam/namelist.wps" .
+          cp "$GITHUB_WORKSPACE/config/usa_nam/namelist.input" .
+          python3 "$GITHUB_WORKSPACE/scripts/update_namelists.py"
+          python3 -c 'import glob, re, netCDF4; ds=netCDF4.Dataset(sorted(glob.glob("met_em.d01.*.nc"))[0]); ml=len(ds.dimensions["num_metgrid_levels"]); sl=int(getattr(ds, "NUM_METGRID_SOIL_LEVELS", 0)); print("met_em ->", ml, sl); t=open("namelist.input").read(); t=re.sub(r"num_metgrid_levels\s*=\s*\d+", f"num_metgrid_levels = {ml}", t); t=re.sub(r"num_metgrid_soil_levels\s*=\s*\d+", f"num_metgrid_soil_levels = {sl}", t); open("namelist.input","w").write(t)'
+          mpirun --allow-run-as-root --oversubscribe -np 4 ./real.exe || { tail -n 50 rsl.error.0000; exit 1; }
+          mpirun --allow-run-as-root --oversubscribe -np 4 ./wrf.exe || { tail -n 50 rsl.error.0000; exit 1; }
+
+      - name: Mevcut Turkiye 9km verisini koru (site/data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/data
+          key: site-data-keep-${{ github.run_id }}
+          restore-keys: |
+            site-data-
+
+      - name: Mevcut Ankara 3km verisini koru (site/ankara_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/ankara_data
+          key: ankara-data-keep-${{ github.run_id }}
+          restore-keys: |
+            ankara-data-
+
+      - name: Mevcut UK 3km verisini koru (site/uk_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/uk_data
+          key: uk-data-keep-${{ github.run_id }}
+          restore-keys: |
+            uk-data-
+
+      - name: Mevcut Erzurum 3km verisini koru (site/erzurum_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/erzurum_data
+          key: erzurum-data-keep-${{ github.run_id }}
+          restore-keys: |
+            erzurum-data-
+
+      - name: Mevcut Istanbul 3km verisini koru (site/istanbul_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/istanbul_data
+          key: istanbul-data-keep-${{ github.run_id }}
+          restore-keys: |
+            istanbul-data-
+
+      - name: Onceki USA 3km kosularini yukle (site/usa_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/usa_data
+          key: usa-data-${{ github.run_id }}
+          restore-keys: |
+            usa-data-
+
+      - name: USA 3km haritalarini olustur
+        env:
+          WRF_DIR: /home/runner/wrf_bin/WRF/run
+          SITE_DIR: site
+        run: python3 scripts/render_usa_icon.py
+
+      - name: Son 4 USA 3km kosusunu onbellege kaydet
+        uses: actions/cache/save@v4
+        with:
+          path: site/usa_data
+          key: usa-data-${{ github.run_id }}
+
+
+      - name: anadoluwrf.org (Cloudflare) uzerine yayinla
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
+
+      - name: X hesabında paylaş (Bitiş)
+        continue-on-error: true
+        env:
+          X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+          X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
+          X_REFRESH_TOKEN: ${{ env.NEW_X_REFRESH_TOKEN || secrets.X_REFRESH_TOKEN }}
+          RUN_LABEL: "İngiltere 3 km ICON-EU"
+          TWEET_TYPE: "done"
+        run: python3 post_to_x.py
+
+      - name: Yeni X Refresh Token kaydet (Bitiş)
+        if: env.NEW_X_REFRESH_TOKEN != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: gh secret set X_REFRESH_TOKEN --body "$NEW_X_REFRESH_TOKEN"
+

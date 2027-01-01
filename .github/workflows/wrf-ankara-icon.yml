@@ -183,6 +183,14 @@ jobs:
           key: uk-data-keep-${{ github.run_id }}
           restore-keys: |
             uk-data-
+      - name: Mevcut USA 3km verisini koru (site/usa_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/usa_data
+          key: usa-data-keep-${{ github.run_id }}
+          restore-keys: |
+            usa-data-
+
 
       - name: anadoluwrf.org (Cloudflare) uzerine yayinla
         uses: cloudflare/wrangler-action@v3

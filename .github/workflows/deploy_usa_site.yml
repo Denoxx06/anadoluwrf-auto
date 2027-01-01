@@ -1,0 +1,81 @@
+name: Sadece ABD Sayfa Deploy (Hizli)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'site/usa.html'
+      - '.github/workflows/deploy_usa_site.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: cloudflare-usa-site-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repo indir
+        uses: actions/checkout@v4
+
+      - name: Mevcut veriyi koru (site/data)
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: site/data
+          key: fast-deploy-site-data-${{ github.run_id }}
+          restore-keys: |
+            site-data-
+
+      - name: Mevcut veriyi koru (site/ankara_data)
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: site/ankara_data
+          key: fast-deploy-site-ankara_data-${{ github.run_id }}
+          restore-keys: |
+            ankara-data-
+
+      - name: Mevcut veriyi koru (site/uk_data)
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: site/uk_data
+          key: fast-deploy-site-uk_data-${{ github.run_id }}
+          restore-keys: |
+            uk-data-
+
+      - name: Mevcut veriyi koru (site/erzurum_data)
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: site/erzurum_data
+          key: fast-deploy-site-erzurum_data-${{ github.run_id }}
+          restore-keys: |
+            erzurum-data-
+
+      - name: Mevcut veriyi koru (site/istanbul_data)
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: site/istanbul_data
+          key: fast-deploy-site-istanbul_data-${{ github.run_id }}
+          restore-keys: |
+            istanbul-data-
+
+      - name: Mevcut veriyi koru (site/usa_data)
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: site/usa_data
+          key: fast-deploy-site-usa_data-${{ github.run_id }}
+          restore-keys: |
+            usa-data-
+
+      - name: anadoluwrf.org (Cloudflare) uzerine yayinla
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy

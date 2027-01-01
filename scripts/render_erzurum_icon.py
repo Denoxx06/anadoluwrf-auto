@@ -288,17 +288,28 @@ def main():
         plot_fog(lon, lat, t2_c, dp2_c, wspd10, qcloud_sfc, segs,
                  f"Sis / Pus Riski | {time_tag}", sub_tag, os.path.join(base_out, "fog", fname))
 
+        end_dt = vdt
         frames.append({
-            "fh": fh,
             "file": fname,
-            "valid_utc": vdt.strftime("%Y-%m-%d %H:%M UTC"),
-            "valid_tsi": tsi_dt.strftime("%d.%m.%Y %H:%M TSİ"),
+            "lead": f"+{fh:02d}h",
+            "utc": vdt.strftime("%d.%m.%Y %H:%M UTC"),
+            "tsi": tsi_dt.strftime("%H:%M TSİ"),
+            "short": tsi_dt.strftime("%H:%M"),
         })
+
+    AYLAR = {1:"Oca",2:"Şub",3:"Mar",4:"Nis",5:"May",6:"Haz",7:"Tem",8:"Ağu",9:"Eyl",10:"Eki",11:"Kas",12:"Ara"}
+    AYLAR_UZUN = {1:"Ocak",2:"Şubat",3:"Mart",4:"Nisan",5:"Mayıs",6:"Haziran",7:"Temmuz",8:"Ağustos",9:"Eylül",10:"Ekim",11:"Kasım",12:"Aralık"}
+    now_tsi = datetime.now(timezone.utc) + timedelta(hours=3)
+    run_hour = init_dt.strftime("%H")
+    range_str = f"{init_dt.day} {AYLAR[init_dt.month]} {run_hour}Z – {end_dt.day} {AYLAR[end_dt.month]} {end_dt.strftime('%H')}Z"
 
     new_run = {
         "id": run_id,
-        "label": run_label,
-        "init_utc": init_dt.strftime("%Y-%m-%d %H:%M UTC"),
+        "label": f"{init_dt.day} {AYLAR_UZUN[init_dt.month]} {init_dt.year} {run_hour}Z ({range_str})",
+        "resolution": "3 km",
+        "boundary": f"{init_dt.day} {AYLAR[init_dt.month]} {run_hour}Z ICON-EU",
+        "range": range_str,
+        "updated": now_tsi.strftime("%d.%m.%Y %H:%M"),
         "params": [
             {"id": "t2m",   "name": "2m Sıcaklık",       "unit": "°C"},
             {"id": "dp2m",  "name": "Çiy Noktası (DP)",  "unit": "°C"},

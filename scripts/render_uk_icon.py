@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+import glob
+import io
+import os
+from datetime import datetime, timezone
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.colors import BoundaryNorm, ListedColormap
+import numpy as np
+from netCDF4 import Dataset
+from PIL import Image
+
+WRF_DIR = os.environ.get("WRF_DIR", "/home/runner/wrf_bin/WRF/run")
+OUT_DIR = os.environ.get("OUT_DIR", "uk_out")
+
+CITIES = [
+    ("London",      51.507, -0.128, True),
+    ("Oxford",      51.752, -1.258, True),
+    ("Birmingham",  52.486, -1.890, False),
+    ("Bristol",     51.454, -2.588, False),
+    ("Cardiff",     51.482, -3.179, False),
+    ("Southampton", 50.910, -1.404, False),
+    ("Cambridge",   52.205,  0.122, False),
+    ("Reading",     51.454, -0.978, False),
+    ("Gloucester",  51.864, -2.238, False),
+    ("Coventry",    52.407, -1.519, False),
+    ("Brighton",    50.823, -0.137, False),
+]
+
+
+def save_webp(fig, out_path, facecolor="#0b1120"):
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=135, bbox_inches="tight", facecolor=facecolor)
+    plt.close(fig)
+    buf.seek(0)
+    Image.open(buf).convert("RGB").save(out_path, format="WEBP", quality=85, method=4)
+
+
+def compute_dewpoint_2m(q2, psfc_pa, t2_c):
+    q = np.maximum(q2, 1e-6)
+    e_hpa = np.maximum((q * (psfc_pa / 100.0)) / (0.622 + 0.378 * q), 1e-4)
+    ln_e = np.log(e_hpa / 6.112)
+    return np.minimum((243.5 * ln_e) / (17.67 - ln_e), t2_c)
+
+
+def setup_base_map(lon, lat, landmask, main_title, sub_title):
+    lon_min, lon_max = float(lon.min()), float(lon.max())
+    lat_min, lat_max = float(lat.min()), float(lat.max())
+    fig, ax = plt.subplots(figsize=(9.2, 7.6), facecolor="#0b1120")
+    ax.set_facecolor("#0f172a")
+    ax.contour(lon, lat, landmask, levels=[0.5], colors="#cbd5e1", linewidths=0.9, zorder=5)
+
+    for name, clat, clon, is_main in CITIES:
+        if lon_min + 0.08 <= clon <= lon_max - 0.08 and lat_min + 0.06 <= clat <= lat_max - 0.06:
+            if is_main:
+                ax.plot(clon, clat, "o", color="#facc15", markeredgecolor="#0f172a", markersize=5.5, zorder=8)
+                ax.text(clon + 0.05, clat + 0.04, name, color="#fef08a", fontsize=9.5, fontweight="bold", zorder=9,
+                        bbox=dict(boxstyle="round,pad=0.16", fc="#0f172a", ec="none", alpha=0.72))
+            else:
+                ax.plot(clon, clat, "o", color="#f8fafc", markeredgecolor="#0f172a", markersize=3.5, zorder=7)
+                ax.text(clon + 0.04, clat + 0.03, name, color="#e2e8f0", fontsize=7.8, zorder=8,
+                        bbox=dict(boxstyle="round,pad=0.12", fc="#0f172a", ec="none", alpha=0.62))
+
+    ax.set_xlim(lon_min, lon_max)
+    ax.set_ylim(lat_min, lat_max)
+    ax.set_aspect(1.0 / np.cos(np.deg2rad(0.5 * (lat_min + lat_max))))
+    ax.set_xticks([]); ax.set_yticks([])
+    for sp in ax.spines.values():
+        sp.set_edgecolor("#334155")
+    fig.suptitle(main_title, color="#f8fafc", fontsize=13, fontweight="bold", y=0.965)
+    ax.set_title(sub_title, color="#94a3b8", fontsize=9.5, pad=6)
+    fig.text(0.08, 0.04, "AnadoluWRF | UK 3 km Test (ICON-EU)", color="#64748b", fontsize=8.5)
+    return fig, ax
+
+
+def add_cbar(fig, ax, mappable, ticks, label):
+    cbar = fig.colorbar(mappable, ax=ax, fraction=0.032, pad=0.02, shrink=0.84)
+    cbar.set_ticks(ticks)
+    cbar.set_label(label, color="#e2e8f0", fontsize=9.5)
+    cbar.ax.yaxis.set_tick_params(color="#94a3b8", labelcolor="#e2e8f0", labelsize=8.5)
+    cbar.outline.set_edgecolor("#334155")
+
+
+def parse_wrf_time(ds):
+    raw = "".join(c.decode("utf-8") if isinstance(c, bytes) else str(c) for c in ds.variables["Times"][0])
+    return datetime.strptime(raw.strip(), "%Y-%m-%d_%H:%M:%S").replace(tzinfo=timezone.utc)
+
+
+def main():
+    files = sorted(glob.glob(os.path.join(WRF_DIR, "wrfout_d01_*")))
+    if not files:
+        raise FileNotFoundError(f"wrfout_d01_* bulunamadi: {WRF_DIR}")
+
+    with Dataset(files[0]) as ds0:
+        init_dt = parse_wrf_time(ds0)
+    run_label = init_dt.strftime("%d.%m.%Y %HZ")
+
+    for sub in ("t2m", "dp2m", "rain", "snow"):
+        os.makedirs(os.path.join(OUT_DIR, sub), exist_ok=True)
+
+    prev_rain = None
+    t_levels = np.arange(-12, 22, 1)
+    t_ticks = np.arange(-12, 22, 2)
+    r_levels = [0.2, 0.5, 1, 2, 4, 7, 10, 15, 20, 30, 50]
+    r_colors = ["#93c5fd", "#60a5fa", "#3b82f6", "#2563eb", "#16a34a", "#84cc16",
+                "#facc15", "#f97316", "#ef4444", "#b91c1c", "#7e22ce"]
+    s_levels = [0.5, 1, 2, 5, 10, 15, 25, 40, 60]
+    s_colors = ["#e0f2fe", "#bae6fd", "#7dd3fc", "#38bdf8", "#818cf8",
+                "#a78bfa", "#c084fc", "#e879f9", "#be185d"]
+
+    for fpath in files:
+        with Dataset(fpath) as ds:
+            vdt = parse_wrf_time(ds)
+            fh = int(round((vdt - init_dt).total_seconds() / 3600.0))
+            lon = np.array(ds.variables["XLONG"][0], dtype=float)
+            lat = np.array(ds.variables["XLAT"][0], dtype=float)
+            landmask = np.array(ds.variables["LANDMASK"][0], dtype=float)
+            t2_c = np.array(ds.variables["T2"][0], dtype=float) - 273.15
+            dp2_c = compute_dewpoint_2m(np.array(ds.variables["Q2"][0], dtype=float),
+                                        np.array(ds.variables["PSFC"][0], dtype=float), t2_c)
+            rainnc = np.array(ds.variables["RAINNC"][0], dtype=float)
+            rainc = np.array(ds.variables["RAINC"][0], dtype=float) if "RAINC" in ds.variables else 0.0
+            tot_rain = rainnc + rainc
+            hr_rain = np.zeros_like(tot_rain) if prev_rain is None else np.maximum(tot_rain - prev_rain, 0.0)
+            prev_rain = tot_rain.copy()
+            snownc = np.maximum(np.array(ds.variables["SNOWNC"][0], dtype=float), 0.0) if "SNOWNC" in ds.variables else np.zeros_like(tot_rain)
+
+        ttag = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} | +{fh:02d}h"
+        stag = f"Run: {run_label} ICON-EU -> WRF 3 km"
+        fname = f"f{fh:02d}.webp"
+
+        # 2m Sicaklik
+        fig, ax = setup_base_map(lon, lat, landmask, f"2m Sıcaklık | {ttag}", stag)
+        cf = ax.contourf(lon, lat, t2_c, levels=t_levels, cmap="turbo", extend="both", zorder=2)
+        try:
+            cs0 = ax.contour(lon, lat, t2_c, levels=[0.0], colors=["#ffffff"], linewidths=1.1, linestyles="--", zorder=4)
+            ax.clabel(cs0, fmt="0°C", fontsize=7.5, colors="#ffffff")
+        except Exception:
+            pass
+        add_cbar(fig, ax, cf, t_ticks, "2m Sıcaklık (°C)")
+        save_webp(fig, os.path.join(OUT_DIR, "t2m", fname))
+
+        # 2m DP
+        fig, ax = setup_base_map(lon, lat, landmask, f"2m Çiy Noktası (DP) | {ttag}", stag)
+        cf = ax.contourf(lon, lat, dp2_c, levels=t_levels, cmap="turbo", extend="both", zorder=2)
+        add_cbar(fig, ax, cf, t_ticks, "2m DP (°C)")
+        save_webp(fig, os.path.join(OUT_DIR, "dp2m", fname))
+
+        # Saatlik Yagis
+        cmap_r = ListedColormap(r_colors[:-1]); cmap_r.set_over(r_colors[-1])
+        fig, ax = setup_base_map(lon, lat, landmask, f"Saatlik Yağış | {ttag}", stag)
+        cf = ax.contourf(lon, lat, np.ma.masked_less(hr_rain, r_levels[0]), levels=r_levels,
+                         cmap=cmap_r, norm=BoundaryNorm(r_levels, cmap_r.N), extend="max", zorder=2)
+        add_cbar(fig, ax, cf, r_levels, "Saatlik Yağış (mm)")
+        save_webp(fig, os.path.join(OUT_DIR, "rain", fname))
+
+        # Toplam Kar
+        cmap_s = ListedColormap(s_colors[:-1]); cmap_s.set_over(s_colors[-1])
+        fig, ax = setup_base_map(lon, lat, landmask, f"Toplam Kar (SNOWNC) | {ttag}", stag)
+        cf = ax.contourf(lon, lat, np.ma.masked_less(snownc, s_levels[0]), levels=s_levels,
+                         cmap=cmap_s, norm=BoundaryNorm(s_levels, cmap_s.N), extend="max", zorder=2)
+        add_cbar(fig, ax, cf, s_levels, "Toplam Kar (mm su eşdeğeri)")
+        save_webp(fig, os.path.join(OUT_DIR, "snow", fname))
+
+    print("OK: UK 3km test haritalari hazir ->", OUT_DIR)
+
+
+if __name__ == "__main__":
+    main()

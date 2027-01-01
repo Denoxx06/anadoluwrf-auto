@@ -2,7 +2,7 @@ name: USA West WRF 3km (NAM 12km) Auto Run
 
 on:
   schedule:
-    - cron: '25 2,8,14,20 * * *'
+    - cron: '25 3,9,15,21 * * *'
   workflow_dispatch:
     inputs:
       run_date:
@@ -146,21 +146,3 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
-
-      - name: X hesabında paylaş (Bitiş)
-        continue-on-error: true
-        env:
-          X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
-          X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
-          X_REFRESH_TOKEN: ${{ env.NEW_X_REFRESH_TOKEN || secrets.X_REFRESH_TOKEN }}
-          RUN_LABEL: "İngiltere 3 km ICON-EU"
-          TWEET_TYPE: "done"
-        run: python3 post_to_x.py
-
-      - name: Yeni X Refresh Token kaydet (Bitiş)
-        if: env.NEW_X_REFRESH_TOKEN != ''
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
-        run: gh secret set X_REFRESH_TOKEN --body "$NEW_X_REFRESH_TOKEN"
-

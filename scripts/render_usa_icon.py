@@ -26,9 +26,10 @@ CITIES = [
     ("Sacramento", 38.581, -121.494, True),
     ("Reno", 39.529, -119.814, True),
     ("San Francisco", 37.775, -122.419, True),
-    ("Redding", 40.586, -122.392, False),
-    ("Fresno", 36.738, -119.787, False),
     ("Lake Tahoe", 39.097, -120.032, False),
+    ("Chico", 39.728, -121.837, False),
+    ("Stockton", 37.957, -121.291, False),
+    ("Carson City", 39.164, -119.767, False),
 ]
 
 
@@ -57,7 +58,7 @@ def setup_base_map(lon, lat, landmask, main_title, sub_title):
     
     try:
         import json as _json
-        _geo_p = os.path.join(BASE_DIR, "config", "us_states.geojson")
+        _geo_p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "us_states.geojson")
         if os.path.exists(_geo_p):
             _gj = _json.load(open(_geo_p, encoding="utf-8"))
             for _feat in _gj.get("features", []):
@@ -68,6 +69,8 @@ def setup_base_map(lon, lat, landmask, main_title, sub_title):
                     _xs = [_pt[0] for _pt in _ln]
                     _ys = [_pt[1] for _pt in _ln]
                     ax.plot(_xs, _ys, color="#cbd5e1", linewidth=0.9, alpha=0.85, zorder=6)
+            ax.set_xlim(float(np.nanmin(lon)), float(np.nanmax(lon)))
+            ax.set_ylim(float(np.nanmin(lat)), float(np.nanmax(lat)))
     except Exception:
         pass
 

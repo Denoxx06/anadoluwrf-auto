@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.colors import BoundaryNorm, ListedColormap
+from matplotlib.colors import BoundaryNorm, LinearSegmentedColormap, ListedColormap
 import numpy as np
 from netCDF4 import Dataset
 from PIL import Image
@@ -108,7 +108,7 @@ def main():
 
     data_root = os.path.join(SITE_DIR, "uk_data")
     base_out = os.path.join(data_root, run_id)
-    for sub in ("t2m", "dp2m", "rain", "snow"):
+    for sub in ("t2m", "radar", "rain", "snow", "cloud", "dp2m"):
         os.makedirs(os.path.join(base_out, sub), exist_ok=True)
 
     frames_meta = []
@@ -117,12 +117,35 @@ def main():
 
     t_levels = np.arange(-12, 24, 1)
     t_ticks = np.arange(-12, 24, 2)
+
+    dbz_levels = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]
+    dbz_colors = [
+        "#38bdf8", "#0ea5e9", "#2563eb", "#22c55e", "#16a34a",
+        "#eab308", "#f97316", "#ef4444", "#b91c1c", "#d946ef",
+        "#9333ea", "#fdf4ff",
+    ]
+    cmap_dbz = ListedColormap(dbz_colors[:-1])
+    cmap_dbz.set_over(dbz_colors[-1])
+    norm_dbz = BoundaryNorm(dbz_levels, cmap_dbz.N)
+
     r_levels = [0.2, 0.5, 1, 2, 4, 7, 10, 15, 20, 30, 50]
     r_colors = ["#93c5fd", "#60a5fa", "#3b82f6", "#2563eb", "#16a34a", "#84cc16",
                 "#facc15", "#f97316", "#ef4444", "#b91c1c", "#7e22ce"]
+    cmap_r = ListedColormap(r_colors[:-1])
+    cmap_r.set_over(r_colors[-1])
+    norm_r = BoundaryNorm(r_levels, cmap_r.N)
+
     s_levels = [0.5, 1, 2, 5, 10, 15, 25, 40, 60]
     s_colors = ["#e0f2fe", "#bae6fd", "#7dd3fc", "#38bdf8", "#818cf8",
                 "#a78bfa", "#c084fc", "#e879f9", "#be185d"]
+    cmap_s = ListedColormap(s_colors[:-1])
+    cmap_s.set_over(s_colors[-1])
+    norm_s = BoundaryNorm(s_levels, cmap_s.N)
+
+    c_levels = np.arange(0, 105, 10)
+    cmap_cloud = LinearSegmentedColormap.from_list(
+        "cloud_dark", ["#0f172a", "#1e293b", "#475569", "#94a3b8", "#cbd5e1", "#f8fafc"]
+    )
 
     for fpath in files:
         with Dataset(fpath) as ds:
@@ -142,6 +165,18 @@ def main():
             prev_rain = tot_rain.copy()
             snownc = np.maximum(np.array(ds.variables["SNOWNC"][0], dtype=float), 0.0) if "SNOWNC" in ds.variables else np.zeros_like(tot_rain)
 
+            if "REFL_10CM" in ds.variables:
+                refl_raw = np.array(ds.variables["REFL_10CM"][0], dtype=float)
+                dbz = np.nanmax(refl_raw, axis=0) if refl_raw.ndim == 3 else refl_raw
+            else:
+                dbz = np.full_like(t2_c, -35.0)
+
+            if "CLDFRA" in ds.variables:
+                cldfra = np.array(ds.variables["CLDFRA"][0], dtype=float)
+                cloud_pct = np.clip(np.nanmax(cldfra, axis=0) * 100.0, 0.0, 100.0) if cldfra.ndim == 3 else np.clip(cldfra * 100.0, 0.0, 100.0)
+            else:
+                cloud_pct = np.zeros_like(t2_c)
+
         tsi_dt = vdt + timedelta(hours=3)
         ttag = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} ({tsi_dt.strftime('%H:%M TSİ')}) | +{fh:02d}h"
         stag = f"Koşu: {run_label_short} ICON-EU → WRF 3 km"
@@ -158,27 +193,42 @@ def main():
         add_cbar(fig, ax, cf, t_ticks, "2m Sıcaklık (°C)")
         save_webp(fig, os.path.join(base_out, "t2m", fname))
 
+        # Simule Radar (Maks Kompozit dBZ) - hata olursa diger katmanlari bozmadan atla
+        try:
+            fig, ax = setup_base_map(lon, lat, landmask, f"Simüle Radar (Maks) | {ttag}", stag)
+            cf = ax.contourf(lon, lat, np.ma.masked_less(dbz, dbz_levels[0]), levels=dbz_levels,
+                             cmap=cmap_dbz, norm=norm_dbz, extend="max", zorder=2)
+            add_cbar(fig, ax, cf, dbz_levels, "Yansıma (dBZ)")
+            save_webp(fig, os.path.join(base_out, "radar", fname))
+        except Exception as e:
+            plt.close("all")
+            print(f"UYARI: Radar cizimi atlandi ({fname}): {e}")
+
+        # Saatlik Yagis
+        fig, ax = setup_base_map(lon, lat, landmask, f"Saatlik Yağış | {ttag}", stag)
+        cf = ax.contourf(lon, lat, np.ma.masked_less(hr_rain, r_levels[0]), levels=r_levels,
+                         cmap=cmap_r, norm=norm_r, extend="max", zorder=2)
+        add_cbar(fig, ax, cf, r_levels, "Saatlik Yağış (mm)")
+        save_webp(fig, os.path.join(base_out, "rain", fname))
+
+        # Toplam Kar
+        fig, ax = setup_base_map(lon, lat, landmask, f"Toplam Kar | {ttag}", stag)
+        cf = ax.contourf(lon, lat, np.ma.masked_less(snownc, s_levels[0]), levels=s_levels,
+                         cmap=cmap_s, norm=norm_s, extend="max", zorder=2)
+        add_cbar(fig, ax, cf, s_levels, "Toplam Kar (mm su eşdeğeri)")
+        save_webp(fig, os.path.join(base_out, "snow", fname))
+
+        # Toplam Bulutluluk
+        fig, ax = setup_base_map(lon, lat, landmask, f"Toplam Bulutluluk | {ttag}", stag)
+        cf = ax.contourf(lon, lat, cloud_pct, levels=c_levels, cmap=cmap_cloud, vmin=0, vmax=100, zorder=2)
+        add_cbar(fig, ax, cf, np.arange(0, 105, 20), "Bulutluluk (%)")
+        save_webp(fig, os.path.join(base_out, "cloud", fname))
+
         # 2m DP
         fig, ax = setup_base_map(lon, lat, landmask, f"2m Çiy Noktası (DP) | {ttag}", stag)
         cf = ax.contourf(lon, lat, dp2_c, levels=t_levels, cmap="turbo", extend="both", zorder=2)
         add_cbar(fig, ax, cf, t_ticks, "2m Çiy Noktası (°C)")
         save_webp(fig, os.path.join(base_out, "dp2m", fname))
-
-        # Saatlik Yagis
-        cmap_r = ListedColormap(r_colors[:-1]); cmap_r.set_over(r_colors[-1])
-        fig, ax = setup_base_map(lon, lat, landmask, f"Saatlik Yağış | {ttag}", stag)
-        cf = ax.contourf(lon, lat, np.ma.masked_less(hr_rain, r_levels[0]), levels=r_levels,
-                         cmap=cmap_r, norm=BoundaryNorm(r_levels, cmap_r.N), extend="max", zorder=2)
-        add_cbar(fig, ax, cf, r_levels, "Saatlik Yağış (mm)")
-        save_webp(fig, os.path.join(base_out, "rain", fname))
-
-        # Toplam Kar
-        cmap_s = ListedColormap(s_colors[:-1]); cmap_s.set_over(s_colors[-1])
-        fig, ax = setup_base_map(lon, lat, landmask, f"Toplam Kar | {ttag}", stag)
-        cf = ax.contourf(lon, lat, np.ma.masked_less(snownc, s_levels[0]), levels=s_levels,
-                         cmap=cmap_s, norm=BoundaryNorm(s_levels, cmap_s.N), extend="max", zorder=2)
-        add_cbar(fig, ax, cf, s_levels, "Toplam Kar (mm su eşdeğeri)")
-        save_webp(fig, os.path.join(base_out, "snow", fname))
 
         frames_meta.append({
             "file": fname,
@@ -198,12 +248,14 @@ def main():
         "boundary": f"{init_dt.day} {AYLAR[init_dt.month]} {run_hour}Z ICON-EU",
         "range": range_str,
         "updated": now_tsi.strftime("%d.%m.%Y %H:%M"),
-        "params": [
-            {"id": "t2m",  "name": "2m Sıcaklık",          "unit": "°C"},
-            {"id": "rain", "name": "Saatlik Yağış",        "unit": "mm"},
-            {"id": "snow", "name": "Toplam Kar",           "unit": "mm"},
-            {"id": "dp2m", "name": "2m Çiy Noktası (DP)",  "unit": "°C"},
-        ],
+        "params": [p for p in [
+            {"id": "t2m",   "name": "2m Sıcaklık",          "unit": "°C"},
+            {"id": "radar", "name": "Simüle Radar (Maks)",  "unit": "dBZ"} if glob.glob(os.path.join(base_out, "radar", "*.webp")) else None,
+            {"id": "rain",  "name": "Saatlik Yağış",        "unit": "mm"},
+            {"id": "snow",  "name": "Toplam Kar",           "unit": "mm"},
+            {"id": "cloud", "name": "Toplam Bulutluluk",    "unit": "%"},
+            {"id": "dp2m",  "name": "2m Çiy Noktası (DP)",  "unit": "°C"},
+        ] if p is not None],
         "frames": frames_meta,
     }
 
@@ -228,7 +280,7 @@ def main():
 
     with open(man_path, "w", encoding="utf-8") as f:
         json.dump({"runs": runs}, f, ensure_ascii=False, indent=2)
-    print(f"Ingiltere 3km haritalari ve manifest.json hazir ({len(runs)} kosu):", man_path)
+    print(f"Ingiltere 3km (6 katman) haritalari ve manifest.json hazir ({len(runs)} kosu):", man_path)
 
 
 if __name__ == "__main__":

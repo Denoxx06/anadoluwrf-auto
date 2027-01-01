@@ -52,7 +52,7 @@
 /
 
 &physics
- do_radar_ref                        = 1,
+ do_radar_ref = 1,
  physics_suite                       = 'CONUS',
  mp_physics                          = 8,
  cu_physics                          = 0,

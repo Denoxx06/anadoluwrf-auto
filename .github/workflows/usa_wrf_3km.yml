@@ -1,8 +1,8 @@
-name: USA West WRF 3km (NAM 12km) Auto Run
+name: USA West WRF 3km (GFS 0.25) Auto Run
 
 on:
   schedule:
-    - cron: '25 3,9,15,21 * * *'
+    - cron: '25 4,10,16,22 * * *'
   workflow_dispatch:
     inputs:
       run_date:
@@ -13,7 +13,7 @@ on:
         required: false
 
 concurrency:
-  group: anadoluwrf-usa-nam-run
+  group: anadoluwrf-usa-gfs-run
   cancel-in-progress: false
 
 jobs:
@@ -43,16 +43,16 @@ jobs:
           echo "HATA: wrf-wps-v4.6-ubuntu22 onbellegi bulunamadi!"
           exit 1
 
-      - name: NAM 12km verisini indir (0-24h)
+      - name: GFS 0.25 verisini indir (0-24h)
         env:
           RUN_DATE: ${{ github.event.inputs.run_date }}
           RUN_CYCLE: ${{ github.event.inputs.run_hour }}
         run: |
-          python3 scripts/fetch_nam_usa.py nam_data
-          CYC=$(cat nam_data/cycle.txt)
+          python3 scripts/fetch_gfs_usa.py gfs_data
+          CYC=$(cat gfs_data/cycle.txt)
           echo "RUN_DATE=${CYC:0:8}" >> $GITHUB_ENV
           echo "RUN_HOUR=${CYC:8:2}" >> $GITHUB_ENV
-          echo "Secilen USA NAM 12km run: ${CYC:0:8} ${CYC:8:2}Z"
+          echo "Secilen USA GFS 0.25 run: ${CYC:0:8} ${CYC:8:2}Z"
 
       - name: WPS (ungrib + metgrid) calistir
         run: |
@@ -61,9 +61,9 @@ jobs:
           cp "$GITHUB_WORKSPACE/config/usa_nam/geo_em.d01.nc" .
           cp "$GITHUB_WORKSPACE/config/usa_nam/namelist.wps" .
           cp "$GITHUB_WORKSPACE/config/usa_nam/namelist.input" .
-          ln -sf ungrib/Variable_Tables/Vtable.NAM Vtable
+          ln -sf ungrib/Variable_Tables/Vtable.GFS Vtable
           python3 "$GITHUB_WORKSPACE/scripts/update_namelists.py"
-          ./link_grib.csh "$GITHUB_WORKSPACE/nam_data/nam."
+          ./link_grib.csh "$GITHUB_WORKSPACE/gfs_data/gfs."
           ./ungrib.exe
           ./metgrid.exe
 
@@ -131,7 +131,9 @@ jobs:
         env:
           WRF_DIR: /home/runner/wrf_bin/WRF/run
           SITE_DIR: site
-        run: python3 scripts/render_usa_icon.py
+        run: |
+          python3 scripts/render_usa_icon.py
+          python3 scripts/render_usa_sgwx.py
 
       - name: Son 4 USA 3km kosusunu onbellege kaydet
         uses: actions/cache/save@v4

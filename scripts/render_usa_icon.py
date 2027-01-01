@@ -93,7 +93,7 @@ def setup_base_map(lon, lat, landmask, main_title, sub_title):
         sp.set_edgecolor("#334155")
     fig.suptitle(main_title, color="#f8fafc", fontsize=13, fontweight="bold", y=0.965)
     ax.set_title(sub_title, color="#94a3b8", fontsize=9.5, pad=6)
-    fig.text(0.08, 0.04, "AnadoluWRF | İngiltere 3 km (NAM 12km)", color="#64748b", fontsize=8.5)
+    fig.text(0.08, 0.04, "AnadoluWRF | İngiltere 3 km (GFS 0.25°)", color="#64748b", fontsize=8.5)
     return fig, ax
 
 
@@ -195,7 +195,7 @@ def main():
 
         tsi_dt = vdt + timedelta(hours=3)
         ttag = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} ({tsi_dt.strftime('%H:%M TSİ')}) | +{fh:02d}h"
-        stag = f"Koşu: {run_label_short} NAM 12km → WRF 3 km"
+        stag = f"Koşu: {run_label_short} GFS 0.25° → WRF 3 km"
         fname = f"f{fh:02d}.webp"
 
         # 2m Sicaklik
@@ -261,7 +261,7 @@ def main():
         "id": run_id,
         "label": f"{init_dt.day} {AYLAR_UZUN[init_dt.month]} {init_dt.year} {run_hour}Z ({range_str})",
         "resolution": "3 km",
-        "boundary": f"{init_dt.day} {AYLAR[init_dt.month]} {run_hour}Z NAM 12km",
+        "boundary": f"{init_dt.day} {AYLAR[init_dt.month]} {run_hour}Z GFS 0.25°",
         "range": range_str,
         "updated": now_tsi.strftime("%d.%m.%Y %H:%M"),
         "params": [p for p in [

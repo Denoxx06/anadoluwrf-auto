@@ -93,7 +93,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: icon_eu_data
-          key: icon-eu-v2-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
+          key: icon-eu-v3-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
 
       - name: ICON-EU verisini indir (0-24h)
         if: steps.cache-icon.outputs.cache-hit != 'true'
@@ -104,7 +104,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: icon_eu_data
-          key: icon-eu-v2-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
+          key: icon-eu-v3-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
 
       - name: WPS (ungrib + metgrid) calistir
         run: |
@@ -167,6 +167,14 @@ jobs:
           key: istanbul-data-keep-${{ github.run_id }}
           restore-keys: |
             istanbul-data-
+
+      - name: Mevcut Erzurum 3km verisini koru (site/erzurum_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/erzurum_data
+          key: erzurum-data-keep-${{ github.run_id }}
+          restore-keys: |
+            erzurum-data-
 
       - name: anadoluwrf.org (Cloudflare) uzerine yayinla
         uses: cloudflare/wrangler-action@v3

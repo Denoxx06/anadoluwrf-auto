@@ -240,6 +240,14 @@ jobs:
           restore-keys: |
             istanbul-data-
 
+      - name: Mevcut Erzurum 3km verisini koru (site/erzurum_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/erzurum_data
+          key: erzurum-data-keep-${{ github.run_id }}
+          restore-keys: |
+            erzurum-data-
+
       - name: anadoluwrf.org (Cloudflare) uzerine yayinla
         uses: cloudflare/wrangler-action@v3
         with:

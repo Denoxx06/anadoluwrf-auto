@@ -1,0 +1,200 @@
+name: Erzurum WRF 3km (ICON-EU) Auto Run
+
+on:
+  schedule:
+    - cron: '35 0,3,6,9,12,15,18,21 * * *'
+  workflow_dispatch:
+    inputs:
+      run_date:
+        description: 'Tarih (YYYYMMDD, bos birakirsan otomatik)'
+        required: false
+      run_hour:
+        description: 'Run saati (00, 03, 06, 09, 12, 15, 18 veya 21)'
+        required: false
+
+concurrency:
+  group: anadoluwrf-erzurum-icon-run
+  cancel-in-progress: false
+
+jobs:
+  run-erzurum-wrf:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - name: Depoyu cek
+        uses: actions/checkout@v4
+
+      - name: Run tarih ve saatini belirle
+        run: |
+          H=$((10#$(date -u +%H)))
+
+          if [ -n "${{ github.event.inputs.run_hour }}" ]; then
+            RUN_HOUR="${{ github.event.inputs.run_hour }}"
+          else
+            RUN_HOUR=$(printf "%02d" $(( ((H / 3) * 3 - 3 + 24) % 24 )))
+          fi
+
+          if [ -n "${{ github.event.inputs.run_date }}" ]; then
+            RUN_DATE="${{ github.event.inputs.run_date }}"
+          else
+            if [ "$H" -lt 3 ] && [ "$RUN_HOUR" = "21" ]; then
+              RUN_DATE=$(date -u -d "yesterday" +%Y%m%d)
+            else
+              RUN_DATE=$(date -u +%Y%m%d)
+            fi
+          fi
+
+          NEXT_HOUR=$(printf "%02d" $(( (10#$RUN_HOUR + 3) % 24 )))
+
+          echo "RUN_DATE=$RUN_DATE" >> $GITHUB_ENV
+          echo "RUN_HOUR=$RUN_HOUR" >> $GITHUB_ENV
+          echo "NEXT_HOUR=$NEXT_HOUR" >> $GITHUB_ENV
+          echo "Calisacak Erzurum 3km ICON-EU run: ${RUN_DATE} ${RUN_HOUR}Z (Sonraki: ${NEXT_HOUR}Z)"
+
+      - name: Sistem ve Python paketlerini kur
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libeccodes-dev libeccodes-tools libnetcdf-dev libnetcdff-dev openmpi-bin libopenmpi-dev csh python3-pip
+          pip3 install -q eccodes scipy netCDF4 numpy matplotlib pillow requests
+
+      - name: X hesabında paylaş (Başlangıç)
+        continue-on-error: true
+        env:
+          X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+          X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
+          X_REFRESH_TOKEN: ${{ secrets.X_REFRESH_TOKEN }}
+          RUN_LABEL: "Erzurum 3 km ICON-EU"
+          TWEET_TYPE: "starting"
+        run: python3 post_to_x.py
+
+      - name: Yeni X Refresh Token kaydet (Başlangıç)
+        if: env.NEW_X_REFRESH_TOKEN != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: gh secret set X_REFRESH_TOKEN --body "$NEW_X_REFRESH_TOKEN"
+
+      - name: Mevcut WRF-WPS onbellegini yukle
+        id: cache-wrf
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/wrf_bin
+          key: wrf-wps-v4.6-ubuntu22
+
+      - name: WRF-WPS onbellek kontrolu
+        if: steps.cache-wrf.outputs.cache-hit != 'true'
+        run: |
+          echo "HATA: wrf-wps-v4.6-ubuntu22 onbellegi bulunamadi!"
+          exit 1
+
+      - name: ICON-EU veri onbellegini yukle
+        id: cache-icon
+        uses: actions/cache/restore@v4
+        with:
+          path: icon_eu_data
+          key: icon-eu-v3-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
+
+      - name: ICON-EU verisini indir (0-24h)
+        if: steps.cache-icon.outputs.cache-hit != 'true'
+        run: python3 scripts/fetch_icon_eu.py
+
+      - name: ICON-EU veri onbellegini kaydet
+        if: steps.cache-icon.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: icon_eu_data
+          key: icon-eu-v3-${{ env.RUN_DATE }}-${{ env.RUN_HOUR }}
+
+      - name: WPS (ungrib + metgrid) calistir
+        run: |
+          cd ~/wrf_bin/WPS
+          rm -f GRIBFILE.* FILE:* PFILE:* met_em.d01.* geo_em.d01.nc Vtable
+          cp "$GITHUB_WORKSPACE/config/erzurum_icon/geo_em.d01.nc" .
+          cp "$GITHUB_WORKSPACE/config/erzurum_icon/namelist.wps" .
+          cp "$GITHUB_WORKSPACE/config/erzurum_icon/namelist.input" .
+          cp "$GITHUB_WORKSPACE/config/erzurum_icon/Vtable.ICON_EU" Vtable
+          python3 "$GITHUB_WORKSPACE/scripts/update_namelists.py"
+          ./link_grib.csh "$GITHUB_WORKSPACE/icon_eu_data/icon_eu_"
+          ./ungrib.exe
+          ./metgrid.exe
+
+      - name: WRF (real + wrf) calistir
+        run: |
+          cd ~/wrf_bin/WRF/run
+          rm -f met_em.d01.* wrfinput_d01 wrfbdy_d01 wrfout_d01_* rsl.*
+          ln -sf ~/wrf_bin/WPS/met_em.d01.* .
+          cp "$GITHUB_WORKSPACE/config/erzurum_icon/namelist.wps" .
+          cp "$GITHUB_WORKSPACE/config/erzurum_icon/namelist.input" .
+          python3 "$GITHUB_WORKSPACE/scripts/update_namelists.py"
+          python3 -c 'import glob, re, netCDF4; ds=netCDF4.Dataset(sorted(glob.glob("met_em.d01.*.nc"))[0]); ml=len(ds.dimensions["num_metgrid_levels"]); sl=int(getattr(ds, "NUM_METGRID_SOIL_LEVELS", 0)); print("met_em ->", ml, sl); t=open("namelist.input").read(); t=re.sub(r"num_metgrid_levels\s*=\s*\d+", f"num_metgrid_levels = {ml}", t); t=re.sub(r"num_metgrid_soil_levels\s*=\s*\d+", f"num_metgrid_soil_levels = {sl}", t); open("namelist.input","w").write(t)'
+          mpirun --allow-run-as-root --oversubscribe -np 4 ./real.exe || { tail -n 50 rsl.error.0000; exit 1; }
+          mpirun --allow-run-as-root --oversubscribe -np 4 ./wrf.exe || { tail -n 50 rsl.error.0000; exit 1; }
+
+      - name: Mevcut Turkiye 9km verisini koru (site/data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/data
+          key: site-data-keep-${{ github.run_id }}
+          restore-keys: |
+            site-data-
+
+      - name: Mevcut Ankara 3km verisini koru (site/ankara_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/ankara_data
+          key: ankara-data-keep-${{ github.run_id }}
+          restore-keys: |
+            ankara-data-
+
+      - name: Onceki Erzurum 3km kosularini yukle (site/erzurum_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/erzurum_data
+          key: erzurum-data-${{ github.run_id }}
+          restore-keys: |
+            erzurum-data-
+
+      - name: Erzurum 3km haritalarini olustur
+        env:
+          WRF_DIR: /home/runner/wrf_bin/WRF/run
+          SITE_DIR: site
+          GEOJSON_PATH: config/tr_iller.geojson
+        run: python3 scripts/render_erzurum_icon.py
+
+      - name: Son 4 Erzurum 3km kosusunu onbellege kaydet
+        uses: actions/cache/save@v4
+        with:
+          path: site/erzurum_data
+          key: erzurum-data-${{ github.run_id }}
+
+      - name: Mevcut Istanbul 3km verisini koru (site/istanbul_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/istanbul_data
+          key: istanbul-data-keep-${{ github.run_id }}
+          restore-keys: |
+            istanbul-data-
+
+      - name: anadoluwrf.org (Cloudflare) uzerine yayinla
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
+
+      - name: X hesabında paylaş (Bitiş)
+        continue-on-error: true
+        env:
+          X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+          X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
+          X_REFRESH_TOKEN: ${{ env.NEW_X_REFRESH_TOKEN || secrets.X_REFRESH_TOKEN }}
+          RUN_LABEL: "Erzurum 3 km ICON-EU"
+          TWEET_TYPE: "done"
+        run: python3 post_to_x.py
+
+      - name: Yeni X Refresh Token kaydet (Bitiş)
+        if: env.NEW_X_REFRESH_TOKEN != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: gh secret set X_REFRESH_TOKEN --body "$NEW_X_REFRESH_TOKEN"

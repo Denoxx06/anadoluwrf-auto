@@ -175,6 +175,14 @@ jobs:
           restore-keys: |
             erzurum-data-
 
+      - name: Mevcut UK 3km verisini koru (site/uk_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/uk_data
+          key: uk-data-keep-${{ github.run_id }}
+          restore-keys: |
+            uk-data-
+
       - name: anadoluwrf.org (Cloudflare) uzerine yayinla
         uses: cloudflare/wrangler-action@v3
         with:

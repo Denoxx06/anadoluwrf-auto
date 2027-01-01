@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import glob
 import io
+import json
 import os
-from datetime import datetime, timezone
+import shutil
+from datetime import datetime, timedelta, timezone
 
 import matplotlib
 matplotlib.use("Agg")
@@ -13,7 +15,11 @@ from netCDF4 import Dataset
 from PIL import Image
 
 WRF_DIR = os.environ.get("WRF_DIR", "/home/runner/wrf_bin/WRF/run")
-OUT_DIR = os.environ.get("OUT_DIR", "uk_out")
+SITE_DIR = os.environ.get("SITE_DIR", "site")
+MAX_RUNS = 4
+
+AYLAR = {1:"Oca",2:"Şub",3:"Mar",4:"Nis",5:"May",6:"Haz",7:"Tem",8:"Ağu",9:"Eyl",10:"Eki",11:"Kas",12:"Ara"}
+AYLAR_UZUN = {1:"Ocak",2:"Şubat",3:"Mart",4:"Nisan",5:"Mayıs",6:"Haziran",7:"Temmuz",8:"Ağustos",9:"Eylül",10:"Ekim",11:"Kasım",12:"Aralık"}
 
 CITIES = [
     ("London",      51.507, -0.128, True),
@@ -35,7 +41,7 @@ def save_webp(fig, out_path, facecolor="#0b1120"):
     fig.savefig(buf, format="png", dpi=135, bbox_inches="tight", facecolor=facecolor)
     plt.close(fig)
     buf.seek(0)
-    Image.open(buf).convert("RGB").save(out_path, format="WEBP", quality=85, method=4)
+    Image.open(buf).convert("RGB").save(out_path, format="WEBP", quality=84, method=4)
 
 
 def compute_dewpoint_2m(q2, psfc_pa, t2_c):
@@ -71,7 +77,7 @@ def setup_base_map(lon, lat, landmask, main_title, sub_title):
         sp.set_edgecolor("#334155")
     fig.suptitle(main_title, color="#f8fafc", fontsize=13, fontweight="bold", y=0.965)
     ax.set_title(sub_title, color="#94a3b8", fontsize=9.5, pad=6)
-    fig.text(0.08, 0.04, "AnadoluWRF | UK 3 km Test (ICON-EU)", color="#64748b", fontsize=8.5)
+    fig.text(0.08, 0.04, "AnadoluWRF | İngiltere 3 km (ICON-EU)", color="#64748b", fontsize=8.5)
     return fig, ax
 
 
@@ -95,14 +101,22 @@ def main():
 
     with Dataset(files[0]) as ds0:
         init_dt = parse_wrf_time(ds0)
-    run_label = init_dt.strftime("%d.%m.%Y %HZ")
 
+    run_id = init_dt.strftime("%Y%m%d_%Hz")
+    run_hour = init_dt.strftime("%H")
+    run_label_short = init_dt.strftime("%d.%m.%Y %HZ")
+
+    data_root = os.path.join(SITE_DIR, "uk_data")
+    base_out = os.path.join(data_root, run_id)
     for sub in ("t2m", "dp2m", "rain", "snow"):
-        os.makedirs(os.path.join(OUT_DIR, sub), exist_ok=True)
+        os.makedirs(os.path.join(base_out, sub), exist_ok=True)
 
+    frames_meta = []
     prev_rain = None
-    t_levels = np.arange(-12, 22, 1)
-    t_ticks = np.arange(-12, 22, 2)
+    end_dt = init_dt
+
+    t_levels = np.arange(-12, 24, 1)
+    t_ticks = np.arange(-12, 24, 2)
     r_levels = [0.2, 0.5, 1, 2, 4, 7, 10, 15, 20, 30, 50]
     r_colors = ["#93c5fd", "#60a5fa", "#3b82f6", "#2563eb", "#16a34a", "#84cc16",
                 "#facc15", "#f97316", "#ef4444", "#b91c1c", "#7e22ce"]
@@ -113,6 +127,7 @@ def main():
     for fpath in files:
         with Dataset(fpath) as ds:
             vdt = parse_wrf_time(ds)
+            end_dt = vdt
             fh = int(round((vdt - init_dt).total_seconds() / 3600.0))
             lon = np.array(ds.variables["XLONG"][0], dtype=float)
             lat = np.array(ds.variables["XLAT"][0], dtype=float)
@@ -127,8 +142,9 @@ def main():
             prev_rain = tot_rain.copy()
             snownc = np.maximum(np.array(ds.variables["SNOWNC"][0], dtype=float), 0.0) if "SNOWNC" in ds.variables else np.zeros_like(tot_rain)
 
-        ttag = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} | +{fh:02d}h"
-        stag = f"Run: {run_label} ICON-EU -> WRF 3 km"
+        tsi_dt = vdt + timedelta(hours=3)
+        ttag = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} ({tsi_dt.strftime('%H:%M TSİ')}) | +{fh:02d}h"
+        stag = f"Koşu: {run_label_short} ICON-EU → WRF 3 km"
         fname = f"f{fh:02d}.webp"
 
         # 2m Sicaklik
@@ -140,13 +156,13 @@ def main():
         except Exception:
             pass
         add_cbar(fig, ax, cf, t_ticks, "2m Sıcaklık (°C)")
-        save_webp(fig, os.path.join(OUT_DIR, "t2m", fname))
+        save_webp(fig, os.path.join(base_out, "t2m", fname))
 
         # 2m DP
         fig, ax = setup_base_map(lon, lat, landmask, f"2m Çiy Noktası (DP) | {ttag}", stag)
         cf = ax.contourf(lon, lat, dp2_c, levels=t_levels, cmap="turbo", extend="both", zorder=2)
-        add_cbar(fig, ax, cf, t_ticks, "2m DP (°C)")
-        save_webp(fig, os.path.join(OUT_DIR, "dp2m", fname))
+        add_cbar(fig, ax, cf, t_ticks, "2m Çiy Noktası (°C)")
+        save_webp(fig, os.path.join(base_out, "dp2m", fname))
 
         # Saatlik Yagis
         cmap_r = ListedColormap(r_colors[:-1]); cmap_r.set_over(r_colors[-1])
@@ -154,17 +170,65 @@ def main():
         cf = ax.contourf(lon, lat, np.ma.masked_less(hr_rain, r_levels[0]), levels=r_levels,
                          cmap=cmap_r, norm=BoundaryNorm(r_levels, cmap_r.N), extend="max", zorder=2)
         add_cbar(fig, ax, cf, r_levels, "Saatlik Yağış (mm)")
-        save_webp(fig, os.path.join(OUT_DIR, "rain", fname))
+        save_webp(fig, os.path.join(base_out, "rain", fname))
 
         # Toplam Kar
         cmap_s = ListedColormap(s_colors[:-1]); cmap_s.set_over(s_colors[-1])
-        fig, ax = setup_base_map(lon, lat, landmask, f"Toplam Kar (SNOWNC) | {ttag}", stag)
+        fig, ax = setup_base_map(lon, lat, landmask, f"Toplam Kar | {ttag}", stag)
         cf = ax.contourf(lon, lat, np.ma.masked_less(snownc, s_levels[0]), levels=s_levels,
                          cmap=cmap_s, norm=BoundaryNorm(s_levels, cmap_s.N), extend="max", zorder=2)
         add_cbar(fig, ax, cf, s_levels, "Toplam Kar (mm su eşdeğeri)")
-        save_webp(fig, os.path.join(OUT_DIR, "snow", fname))
+        save_webp(fig, os.path.join(base_out, "snow", fname))
 
-    print("OK: UK 3km test haritalari hazir ->", OUT_DIR)
+        frames_meta.append({
+            "file": fname,
+            "lead": f"+{fh:02d}h",
+            "utc": vdt.strftime("%d.%m.%Y %H:%M UTC"),
+            "tsi": tsi_dt.strftime("%H:%M TSİ"),
+            "short": tsi_dt.strftime("%H:%M"),
+        })
+
+    now_tsi = datetime.now(timezone.utc) + timedelta(hours=3)
+    range_str = f"{init_dt.day} {AYLAR[init_dt.month]} {run_hour}Z – {end_dt.day} {AYLAR[end_dt.month]} {end_dt.strftime('%H')}Z"
+
+    new_run = {
+        "id": run_id,
+        "label": f"{init_dt.day} {AYLAR_UZUN[init_dt.month]} {init_dt.year} {run_hour}Z ({range_str})",
+        "resolution": "3 km",
+        "boundary": f"{init_dt.day} {AYLAR[init_dt.month]} {run_hour}Z ICON-EU",
+        "range": range_str,
+        "updated": now_tsi.strftime("%d.%m.%Y %H:%M"),
+        "params": [
+            {"id": "t2m",  "name": "2m Sıcaklık",          "unit": "°C"},
+            {"id": "rain", "name": "Saatlik Yağış",        "unit": "mm"},
+            {"id": "snow", "name": "Toplam Kar",           "unit": "mm"},
+            {"id": "dp2m", "name": "2m Çiy Noktası (DP)",  "unit": "°C"},
+        ],
+        "frames": frames_meta,
+    }
+
+    man_path = os.path.join(data_root, "manifest.json")
+    os.makedirs(data_root, exist_ok=True)
+    old_runs = []
+    if os.path.exists(man_path):
+        try:
+            with open(man_path, "r", encoding="utf-8") as f:
+                old_runs = json.load(f).get("runs", [])
+        except Exception:
+            old_runs = []
+
+    runs = [new_run] + [r for r in old_runs if r.get("id") != run_id]
+    runs = runs[:MAX_RUNS]
+
+    keep_ids = {r["id"] for r in runs}
+    for entry in os.listdir(data_root):
+        full_p = os.path.join(data_root, entry)
+        if os.path.isdir(full_p) and entry not in keep_ids:
+            shutil.rmtree(full_p, ignore_errors=True)
+
+    with open(man_path, "w", encoding="utf-8") as f:
+        json.dump({"runs": runs}, f, ensure_ascii=False, indent=2)
+    print(f"Ingiltere 3km haritalari ve manifest.json hazir ({len(runs)} kosu):", man_path)
 
 
 if __name__ == "__main__":

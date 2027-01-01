@@ -43,7 +43,7 @@ PL_SPECS = [
 ]
 
 # Ankara 3km domaini cevresinde genis tamponlu duzenli lat-lon izgara (0.0625 deg)
-LAT_N, LAT_S, DLAT = 43.0, 36.5, 0.0625
+LAT_N, LAT_S, DLAT = 54.8, 49.0, 0.0625
 LON_W, LON_E, DLON = -6.5, 3.0, 0.0625
 TARGET_LATS = np.round(np.arange(LAT_N, LAT_S - 1e-9, -DLAT), 6)  # North -> South (Nj=105)
 TARGET_LONS = np.round(np.arange(LON_W, LON_E + 1e-9, DLON), 6)   # West -> East  (Ni=145)
@@ -99,6 +99,7 @@ def build_regridder():
     print("ICON-EU CLAT/CLON koordinatlari indiriliyor ve regridder hazirlaniyor...")
     clat = fetch_coord_array("CLAT")
     clon = fetch_coord_array("CLON")
+    clon = np.where(clon > 180.0, clon - 360.0, clon)
 
     mask = (clat >= LAT_S - 1.0) & (clat <= LAT_N + 1.0) & (clon >= LON_W - 1.0) & (clon <= LON_E + 1.0)
     sub_lat = clat[mask]
@@ -143,9 +144,9 @@ def encode_regular_ll_grib2(vals_1d, fh, disc, cat, num, lvt, lvl_val, is_pl):
         eccodes.codes_set(gid, "Ni", NI)
         eccodes.codes_set(gid, "Nj", NJ)
         eccodes.codes_set(gid, "latitudeOfFirstGridPointInDegrees", LAT_N)
-        eccodes.codes_set(gid, "longitudeOfFirstGridPointInDegrees", LON_W)
+        eccodes.codes_set(gid, "longitudeOfFirstGridPointInDegrees", LON_W % 360.0)
         eccodes.codes_set(gid, "latitudeOfLastGridPointInDegrees", LAT_S)
-        eccodes.codes_set(gid, "longitudeOfLastGridPointInDegrees", LON_E)
+        eccodes.codes_set(gid, "longitudeOfLastGridPointInDegrees", LON_E % 360.0)
         eccodes.codes_set(gid, "iDirectionIncrementInDegrees", DLON)
         eccodes.codes_set(gid, "jDirectionIncrementInDegrees", DLAT)
         eccodes.codes_set(gid, "iScansNegatively", 0)

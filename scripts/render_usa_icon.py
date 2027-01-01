@@ -93,7 +93,7 @@ def setup_base_map(lon, lat, landmask, main_title, sub_title):
         sp.set_edgecolor("#334155")
     fig.suptitle(main_title, color="#f8fafc", fontsize=13, fontweight="bold", y=0.965)
     ax.set_title(sub_title, color="#94a3b8", fontsize=9.5, pad=6)
-    fig.text(0.08, 0.04, "AnadoluWRF | İngiltere 3 km (GFS 0.25°)", color="#64748b", fontsize=8.5)
+    fig.text(0.08, 0.04, "AnadoluWRF | ABD Batısı 3 km (GFS 0.25°)", color="#64748b", fontsize=8.5)
     return fig, ax
 
 

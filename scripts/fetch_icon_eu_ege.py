@@ -43,8 +43,8 @@ PL_SPECS = [
 ]
 
 # Ankara 3km domaini cevresinde genis tamponlu duzenli lat-lon izgara (0.0625 deg)
-LAT_N, LAT_S, DLAT = 43.0, 36.5, 0.0625
-LON_W, LON_E, DLON = 25.5, 44.5, 0.0625
+LAT_N, LAT_S, DLAT = 41.5, 35.0, 0.0625
+LON_W, LON_E, DLON = 23.0, 31.0, 0.0625
 TARGET_LATS = np.round(np.arange(LAT_N, LAT_S - 1e-9, -DLAT), 6)  # North -> South (Nj=105)
 TARGET_LONS = np.round(np.arange(LON_W, LON_E + 1e-9, DLON), 6)   # West -> East  (Ni=145)
 NJ, NI = len(TARGET_LATS), len(TARGET_LONS)

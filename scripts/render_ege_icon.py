@@ -203,6 +203,19 @@ def plot_temp_field(lon, lat, field_c, levels, ticks, cbar_label, segs, main_tit
     save_webp(fig, out_path)
 
 
+
+def plot_oraj(lon, lat, oraj_pct, segs, main_title, sub_title, out_path):
+    fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title)
+    levels = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+    colors = ["#fef08a", "#fde047", "#facc15", "#fb923c", "#f97316", "#ef4444", "#dc2626", "#b91c1c", "#9333ea"]
+    cf = ax.contourf(lon, lat, oraj_pct, levels=levels, colors=colors, extend="max", alpha=0.88)
+    cb = fig.colorbar(cf, ax=ax, orientation="vertical", pad=0.02, shrink=0.85, ticks=levels)
+    cb.set_label("Oraj İhtimali (%)", color="#e2e8f0", fontsize=9)
+    cb.ax.yaxis.set_tick_params(color="#cbd5e1", labelsize=8)
+    plt.setp(plt.getp(cb.ax.axes, "yticklabels"), color="#cbd5e1")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    save_webp(fig, out_path)
+
 def parse_wrf_time(ds):
     tbytes = ds.variables["Times"][0]
     tstr = b"".join(tbytes).decode("utf-8").strip()
@@ -223,7 +236,7 @@ def main():
     run_id = f"{run_date}_{run_hour}Z"
     data_root = os.path.join(site_dir, "ege_data")
     base_out = os.path.join(data_root, run_id)
-    for sub in ("t2m", "rain", "snow", "cloud", "t850", "dp2m"):
+    for sub in ("t2m", "rain", "snow", "cloud", "oraj", "t850", "dp2m"):
         os.makedirs(os.path.join(base_out, sub), exist_ok=True)
 
     segs = load_geojson_segments(geojson_path)
@@ -262,17 +275,35 @@ def main():
                 cloud_pct = np.clip(np.max(cldfra, axis=0) * 100.0, 0.0, 100.0)
             else:
                 cloud_pct = np.zeros_like(tot_rain)
+            if "REFL_10CM" in ds.variables:
+                refl_max = np.max(np.array(ds.variables["REFL_10CM"][0], dtype=float), axis=0)
+            else:
+                refl_max = np.zeros_like(tot_rain)
+            if "QGRAUP" in ds.variables:
+                qg_max = np.max(np.array(ds.variables["QGRAUP"][0], dtype=float), axis=0) * 1000.0
+            else:
+                qg_max = np.zeros_like(tot_rain)
+            if "W" in ds.variables:
+                w_max = np.max(np.array(ds.variables["W"][0], dtype=float), axis=0)
+            else:
+                w_max = np.zeros_like(tot_rain)
+            oraj_pct = np.clip(
+                np.maximum(refl_max - 25.0, 0.0) * 2.2
+                + np.minimum(qg_max * 25.0, 35.0)
+                + np.minimum(np.maximum(w_max - 1.0, 0.0) * 10.0, 25.0),
+                0.0, 100.0
+            )
 
         tsi = vdt + timedelta(hours=3)
         fname = f"f{lead_h:02d}.webp"
         time_tag = f"{vdt.strftime('%d.%m.%Y %H:%M UTC')} ({tsi.strftime('%H:%M TSİ')}) | +{lead_h:02d}h"
-        sub_tag = f"Koşu: {start_dt.strftime('%d.%m.%Y %H')}Z ICON-EU → WRF 3 km"
+        sub_tag = f"Koşu: {start_dt.strftime('%d.%m.%Y %H')}Z ICON-EU → WRF 4 km"
 
         plot_temp_field(lon, lat, t2_c, np.arange(-12, 38, 2), np.arange(-12, 37, 4), "2m Sıcaklık (°C)",
                         segs, f"2m Sıcaklık | {time_tag}", sub_tag, os.path.join(base_out, "t2m", fname))
         plot_rain(lon, lat, tot_rain, segs, f"Toplam Yağış | {time_tag}", sub_tag, os.path.join(base_out, "rain", fname))
         plot_snow(lon, lat, snownc, segs, f"Toplam Kar | {time_tag}", sub_tag, os.path.join(base_out, "snow", fname))
-        plot_cloud(lon, lat, cloud_pct, segs, f"Toplam Bulutluluk | {time_tag}", sub_tag, os.path.join(base_out, "cloud", fname))
+        plot_cloud(lon, lat, cloud_pct, segs, f"Toplam Bulutluluk | {time_tag}", sub_tag, os.path.join(base_out, "cloud", "oraj", fname))
         plot_temp_field(lon, lat, t850_c, np.arange(-20, 28, 2), np.arange(-20, 27, 4), "850 hPa Sıcaklık (°C)",
                         segs, f"850 hPa Sıcaklık | {time_tag}", sub_tag, os.path.join(base_out, "t850", fname), extra_iso=-8.0)
         plot_temp_field(lon, lat, dp2_c, np.arange(-16, 26, 2), np.arange(-16, 25, 4), "2m Çiğ Noktası (°C)",
@@ -291,7 +322,7 @@ def main():
     new_run = {
         "id": run_id,
         "label": f"{start_dt.day} {AYLAR_UZUN[start_dt.month]} {start_dt.year} {run_hour}Z ({range_str})",
-        "resolution": "3 km",
+        "resolution": "4 km",
         "boundary": f"{start_dt.day} {AYLAR[start_dt.month]} {run_hour}Z ICON-EU v1",
         "range": range_str,
         "updated": now_tsi.strftime("%d.%m.%Y %H:%M"),
@@ -299,7 +330,7 @@ def main():
             {"id": "t2m",   "name": "2m Sıcaklık",          "unit": "°C"},
             {"id": "rain",  "name": "Toplam Yağış",         "unit": "mm"},
             {"id": "snow",  "name": "Toplam Kar",           "unit": "mm"},
-            {"id": "cloud", "name": "Toplam Bulutluluk",    "unit": "%"},
+            {"id": "cloud", "oraj", "name": "Toplam Bulutluluk",    "unit": "%"},
             {"id": "t850",  "name": "850 hPa Sıcaklık",     "unit": "°C"},
             {"id": "dp2m",  "name": "2m Çiğ Noktası (DP)",  "unit": "°C"},
         ],
@@ -327,7 +358,7 @@ def main():
 
     with open(man_path, "w", encoding="utf-8") as f:
         json.dump({"runs": runs}, f, ensure_ascii=False, indent=2)
-    print(f"Ege 3km (6 katman) haritalari ve manifest.json hazir ({len(runs)} kosu):", man_path)
+    print(f"Ege 4km (7 katman) haritalari ve manifest.json hazir ({len(runs)} kosu):", man_path)
 
 
 if __name__ == "__main__":

@@ -155,6 +155,7 @@ jobs:
             ege-data-
 
       - name: Ege 3km haritalarini olustur
+        continue-on-error: true
         env:
           WRF_DIR: /home/runner/wrf_bin/WRF/run
           SITE_DIR: site

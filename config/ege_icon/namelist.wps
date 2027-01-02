@@ -1,8 +1,8 @@
 &share
  wrf_core = 'ARW',
  max_dom = 1,
- start_date = 'START_PLACEHOLDER',
- end_date = 'END_PLACEHOLDER',
+ start_date = '2026-12-31_06:00:00',
+ end_date = '2027-01-01_06:00:00',
  interval_seconds = 10800,
  io_form_geogrid = 2,
 /

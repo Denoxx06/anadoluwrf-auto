@@ -208,7 +208,7 @@ def plot_oraj(lon, lat, oraj_pct, segs, main_title, sub_title, out_path):
     fig, ax = setup_base_map(lon, lat, segs, main_title, sub_title)
     levels = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
     colors = ["#fef08a", "#fde047", "#facc15", "#fb923c", "#f97316", "#ef4444", "#dc2626", "#b91c1c", "#9333ea"]
-    cf = ax.contourf(lon, lat, oraj_pct, levels=levels, colors=colors, extend="max", alpha=0.88)
+    cf = ax.contourf(lon, lat, oraj_pct, levels=levels, colors=colors, extend="neither", alpha=0.88)
     cb = fig.colorbar(cf, ax=ax, orientation="vertical", pad=0.02, shrink=0.85, ticks=levels)
     cb.set_label("Oraj İhtimali (%)", color="#e2e8f0", fontsize=9)
     cb.ax.yaxis.set_tick_params(color="#cbd5e1", labelsize=8)
@@ -304,6 +304,7 @@ def main():
         plot_rain(lon, lat, tot_rain, segs, f"Toplam Yağış | {time_tag}", sub_tag, os.path.join(base_out, "rain", fname))
         plot_snow(lon, lat, snownc, segs, f"Toplam Kar | {time_tag}", sub_tag, os.path.join(base_out, "snow", fname))
         plot_cloud(lon, lat, cloud_pct, segs, f"Toplam Bulutluluk | {time_tag}", sub_tag, os.path.join(base_out, "cloud", fname))
+        plot_oraj(lon, lat, oraj_pct, segs, f"Oraj İhtimali | {time_tag}", sub_tag, os.path.join(base_out, "oraj", fname))
         plot_temp_field(lon, lat, t850_c, np.arange(-20, 28, 2), np.arange(-20, 27, 4), "850 hPa Sıcaklık (°C)",
                         segs, f"850 hPa Sıcaklık | {time_tag}", sub_tag, os.path.join(base_out, "t850", fname), extra_iso=-8.0)
         plot_temp_field(lon, lat, dp2_c, np.arange(-16, 26, 2), np.arange(-16, 25, 4), "2m Çiğ Noktası (°C)",
@@ -331,7 +332,7 @@ def main():
             {"id": "rain",  "name": "Toplam Yağış",         "unit": "mm"},
             {"id": "snow",  "name": "Toplam Kar",           "unit": "mm"},
             {"id": "cloud", "name": "Toplam Bulutluluk",    "unit": "%"},
-    {"id": "oraj",  "name": "Oraj İhtimali",        "unit": "%"},
+            {"id": "oraj",  "name": "Oraj İhtimali",        "unit": "%"},
             {"id": "t850",  "name": "850 hPa Sıcaklık",     "unit": "°C"},
             {"id": "dp2m",  "name": "2m Çiğ Noktası (DP)",  "unit": "°C"},
         ],

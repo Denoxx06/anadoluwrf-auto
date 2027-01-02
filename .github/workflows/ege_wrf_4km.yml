@@ -96,7 +96,7 @@ jobs:
 
       - name: ICON-EU verisini indir (0-24h)
         if: steps.cache-icon.outputs.cache-hit != 'true'
-        run: python3 scripts/fetch_icon_eu.py
+        run: python3 scripts/fetch_icon_eu_ege.py
 
       - name: ICON-EU veri onbellegini kaydet
         if: steps.cache-icon.outputs.cache-hit != 'true'

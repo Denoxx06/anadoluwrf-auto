@@ -303,7 +303,7 @@ def main():
                         segs, f"2m Sıcaklık | {time_tag}", sub_tag, os.path.join(base_out, "t2m", fname))
         plot_rain(lon, lat, tot_rain, segs, f"Toplam Yağış | {time_tag}", sub_tag, os.path.join(base_out, "rain", fname))
         plot_snow(lon, lat, snownc, segs, f"Toplam Kar | {time_tag}", sub_tag, os.path.join(base_out, "snow", fname))
-        plot_cloud(lon, lat, cloud_pct, segs, f"Toplam Bulutluluk | {time_tag}", sub_tag, os.path.join(base_out, "cloud", "oraj", fname))
+        plot_cloud(lon, lat, cloud_pct, segs, f"Toplam Bulutluluk | {time_tag}", sub_tag, os.path.join(base_out, "cloud", fname))
         plot_temp_field(lon, lat, t850_c, np.arange(-20, 28, 2), np.arange(-20, 27, 4), "850 hPa Sıcaklık (°C)",
                         segs, f"850 hPa Sıcaklık | {time_tag}", sub_tag, os.path.join(base_out, "t850", fname), extra_iso=-8.0)
         plot_temp_field(lon, lat, dp2_c, np.arange(-16, 26, 2), np.arange(-16, 25, 4), "2m Çiğ Noktası (°C)",

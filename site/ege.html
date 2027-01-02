@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ege WRF 4 km (ICON-EU)</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; }
+    header { background: #1e293b; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; flex-wrap: wrap; gap: 10px; }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 700; color: #38bdf8; }
+    .badge { padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; }
+    .b-blue { background: #0284c7; color: #fff; }
+    .b-purple { background: #7c3aed; color: #fff; }
+    .b-green { background: #059669; color: #fff; }
+    .back-btn { color: #94a3b8; text-decoration: none; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; }
+    .back-btn:hover { color: #f8fafc; }
+    .run-box { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #94a3b8; }
+    select { background: #334155; border: 1px solid #475569; color: #f8fafc; padding: 4px 8px; border-radius: 4px; font-size: 13px; outline: none; cursor: pointer; }
+    .layout { display: flex; height: calc(100vh - 60px); overflow: hidden; }
+    aside { width: 240px; background: #1e293b; border-right: 1px solid #334155; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .side-title { font-size: 11px; font-weight: 700; color: #64748b; letter-spacing: 0.05em; margin-bottom: 4px; }
+    .param-btn { background: #334155; border: 1px solid #475569; color: #cbd5e1; text-align: left; padding: 10px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; transition: all 0.15s; display: flex; flex-direction: column; gap: 2px; }
+    .param-btn:hover { background: #475569; color: #f8fafc; }
+    .param-btn.active { background: #0284c7; border-color: #38bdf8; color: #ffffff; font-weight: 600; }
+    .param-unit { font-size: 11px; color: #94a3b8; }
+    .param-btn.active .param-unit { color: #e0f2fe; }
+    main { flex: 1; display: flex; flex-direction: column; background: #0b0f19; position: relative; }
+    .viewer { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; padding: 10px; }
+    .viewer img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+    .status { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 14px; color: #94a3b8; background: rgba(15, 23, 42, 0.85); padding: 12px 20px; border-radius: 6px; border: 1px solid #334155; }
+    .controls { background: #1e293b; border-top: 1px solid #334155; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .ctrl-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .ctrl-btn { background: #334155; border: 1px solid #475569; color: #f8fafc; padding: 6px 14px; border-radius: 4px; cursor: pointer; font-size: 13px; }
+    .ctrl-btn:hover { background: #475569; }
+    .ctrl-btn.primary { background: #0284c7; border-color: #0284c7; font-weight: 600; }
+    .frame-info { margin-left: auto; font-size: 13px; color: #cbd5e1; font-weight: 600; }
+    input[type="range"] { width: 100%; accent-color: #38bdf8; }
+    @media (max-width: 768px) { .layout { flex-direction: column; } aside { width: 100%; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid #1e293b; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Ege WRF</h1>
+      <span class="badge b-blue">4 km</span>
+      <span class="badge b-purple">ICON-EU</span>
+      <span class="badge b-green">8 Koşu</span>
+      <a class="back-btn" href="/">← Batı WRF (9 km)</a>
+    </div>
+    <div class="run-box">
+      <label for="runSelect">Koşu (Run):</label>
+      <select id="runSelect"></select>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="side-title">PARAMETRELER</div>
+      <button class="param-btn active" data-param="radar">Simüle Radar <span class="param-unit">dBZ</span></button>
+      <button class="param-btn" data-param="sgwx">Yağış Türü (SGWX) <span class="param-unit">tip</span></button>
+    </aside>
+
+    <main>
+      <div class="viewer">
+        <img id="mapImg" alt="Ege WRF Harita" />
+        <div id="statusMsg" class="status">Yükleniyor...</div>
+      </div>
+
+      <div class="controls">
+        <div class="ctrl-row">
+          <button id="prevBtn" class="ctrl-btn">◀</button>
+          <button id="playBtn" class="ctrl-btn primary">▶ Oynat</button>
+          <button id="nextBtn" class="ctrl-btn">▶</button>
+          <select id="speedSelect">
+            <option value="900">Yavaş</option>
+            <option value="550" selected>Normal</option>
+            <option value="280">Hızlı</option>
+          </select>
+          <span id="frameInfo" class="frame-info">—</span>
+        </div>
+        <input id="timeSlider" type="range" min="0" max="0" value="0" />
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const runSelect = document.getElementById("runSelect");
+    const mapImg = document.getElementById("mapImg");
+    const statusMsg = document.getElementById("statusMsg");
+    const timeSlider = document.getElementById("timeSlider");
+    const frameInfo = document.getElementById("frameInfo");
+    const playBtn = document.getElementById("playBtn");
+    const speedSelect = document.getElementById("speedSelect");
+    const paramBtns = document.querySelectorAll(".param-btn");
+
+    let manifest = null;
+    let currentRunId = null;
+    let currentParam = "radar";
+    let currentIdx = 0;
+    let timer = null;
+
+    function stopPlay() {
+      if (timer) { clearInterval(timer); timer = null; }
+      playBtn.textContent = "▶ Oynat";
+    }
+
+    function getFrames() {
+      if (!manifest || !currentRunId || !manifest.runs[currentRunId]) return [];
+      return manifest.runs[currentRunId].frames || [];
+    }
+
+    function showFrame(idx) {
+      const frames = getFrames();
+      if (!frames.length) {
+        mapImg.style.display = "none";
+        statusMsg.style.display = "block";
+        statusMsg.textContent = "Henüz Ege 4 km koşusu yayınlanmadı.";
+        return;
+      }
+      currentIdx = ((idx % frames.length) + frames.length) % frames.length;
+      timeSlider.max = frames.length - 1;
+      timeSlider.value = currentIdx;
+      const f = frames[currentIdx];
+      const rel = f[currentParam];
+      frameInfo.textContent = `+${String(f.hour).padStart(2, "0")}h  |  ${(f.valid_utc || "").replace("T", " ").replace("Z", " UTC")}`;
+      if (!rel) {
+        mapImg.style.display = "none";
+        statusMsg.style.display = "block";
+        statusMsg.textContent = "Bu saat için görüntü atlandı.";
+        return;
+      }
+      statusMsg.style.display = "none";
+      mapImg.style.display = "block";
+      mapImg.src = "ege_data/" + rel + "?v=" + currentRunId;
+    }
+
+    paramBtns.forEach((btn) => {
+      btn.onclick = () => {
+        paramBtns.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentParam = btn.dataset.param;
+        showFrame(currentIdx);
+      };
+    });
+
+    document.getElementById("prevBtn").onclick = () => { stopPlay(); showFrame(currentIdx - 1); };
+    document.getElementById("nextBtn").onclick = () => { stopPlay(); showFrame(currentIdx + 1); };
+    timeSlider.oninput = (e) => { stopPlay(); showFrame(Number(e.target.value)); };
+    playBtn.onclick = () => {
+      if (timer) { stopPlay(); return; }
+      playBtn.textContent = "❚❚ Durdur";
+      timer = setInterval(() => showFrame(currentIdx + 1), Number(speedSelect.value));
+    };
+    speedSelect.onchange = () => { if (timer) { stopPlay(); playBtn.click(); } };
+    runSelect.onchange = (e) => { stopPlay(); currentRunId = e.target.value; showFrame(0); };
+
+    fetch("ege_data/manifest.json?v=" + Date.now())
+      .then((r) => { if (!r.ok) throw new Error("Henüz Ege 4 km koşusu yayınlanmadı."); return r.json(); })
+      .then((data) => {
+        manifest = data;
+        const ids = Object.keys(data.runs || {}).sort().reverse();
+        runSelect.innerHTML = "";
+        ids.forEach((id) => {
+          const opt = document.createElement("option");
+          opt.value = id;
+          opt.textContent = id.replace("_", " ").toUpperCase();
+          runSelect.appendChild(opt);
+        });
+        if (ids.length) {
+          currentRunId = data.latest && data.runs[data.latest] ? data.latest : ids[0];
+          runSelect.value = currentRunId;
+          showFrame(0);
+        } else {
+          statusMsg.textContent = "Henüz Ege 4 km koşusu yayınlanmadı.";
+        }
+      })
+      .catch((err) => { statusMsg.textContent = err.message; });
+  </script>
+</body>
+</html>

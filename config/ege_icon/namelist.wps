@@ -1,0 +1,37 @@
+&share
+ wrf_core = 'ARW',
+ max_dom = 1,
+ start_date = 'START_PLACEHOLDER',
+ end_date = 'END_PLACEHOLDER',
+ interval_seconds = 10800,
+ io_form_geogrid = 2,
+/
+
+&geogrid
+ parent_id         =   1,
+ parent_grid_ratio =   1,
+ i_parent_start    =   1,
+ j_parent_start    =   1,
+ e_we              =  121,
+ e_sn              =  126,
+ geog_data_res     = 'default',
+ dx = 4000,
+ dy = 4000,
+ map_proj = 'lambert',
+ ref_lat   =  38.2,
+ ref_lon   =  26.8,
+ truelat1  =  36.0,
+ truelat2  =  40.4,
+ stand_lon =  26.8,
+ geog_data_path = '/home/hpwrfuser/WPS_GEOG'
+/
+
+&ungrib
+ out_format = 'WPS',
+ prefix = 'FILE',
+/
+
+&metgrid
+ fg_name = 'FILE',
+ io_form_metgrid = 2,
+/

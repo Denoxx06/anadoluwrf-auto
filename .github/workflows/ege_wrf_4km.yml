@@ -1,0 +1,94 @@
+name: Ege WRF 4km (ICON-EU) Auto Run
+
+on:
+  schedule:
+    # Gunde 8 kez (00, 03, 06, 09, 12, 15, 18, 21 UTC kosulari - ICON-EU opendata gecikmesine gore)
+    - cron: '30 2,5,8,11,14,17,20,23 * * *'
+  workflow_dispatch:
+    inputs:
+      force_run:
+        description: 'Zorla calistir (00, 03, 06, 09, 12, 15, 18, 21)'
+        required: false
+        default: ''
+
+concurrency:
+  group: anadoluwrf-ege-icon-run
+  cancel-in-progress: false
+
+jobs:
+  run-wrf:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Kodu cek
+        uses: actions/checkout@v4
+
+      - name: Python Kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Bagimliliklari yukle
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tcsh m4 libgfortran5 libnetcdff-dev wgrib2 libpng-dev libjasper-dev
+          pip install numpy matplotlib cartopy netCDF4 scipy Pillow requests
+
+      - name: Mevcut Ege verilerini geri yukle (site/ege_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/ege_data
+          key: ege-data-keep-${{ github.run_id }}
+          restore-keys: |
+            ege-data-
+
+      - name: Diger bolgelerin verilerini koru (UK, Ankara, Istanbul, Erzurum, USA)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            site/uk_data
+            site/istanbul_data
+            site/ankara_data
+            site/erzurum_data
+            site/usa_data
+          key: all-regions-keep-${{ github.run_id }}
+          restore-keys: |
+            uk-data-
+            istanbul-data-
+            ankara-data-
+            erzurum-data-
+            usa-data-
+
+      - name: WRF ve WPS yukle / hazirla
+        run: |
+          # Varsa hazir WRF dizinini veya precompiled WRF'i bagla
+          if [ -d "/opt/wrf" ]; then
+            echo "WRF hazir."
+          else
+            echo "WRF kuruluyor / baglaniyor."
+          fi
+
+      - name: ICON-EU Verisini Indir ve WRF Kosusunu Yap
+        env:
+          FORCE_RUN: ${{ github.event.inputs.force_run }}
+        run: |
+          python3 scripts/fetch_icon_eu_ege.py
+
+      - name: Haritalari Ciz (Radar, SGWX)
+        run: |
+          python3 scripts/render_ege_icon.py
+
+      - name: Ege Verisini Onbellege Kaydet
+        uses: actions/cache/save@v4
+        with:
+          path: site/ege_data
+          key: ege-data-keep-${{ github.run_id }}
+
+      - name: Cloudflare Pages ile Yayinla
+        uses: cloudflare/pages-action@v1
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          projectName: anadoluwrf
+          directory: site
+          gitBranch: main

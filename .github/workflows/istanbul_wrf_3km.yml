@@ -191,6 +191,14 @@ jobs:
             usa-data-
 
 
+      - name: Mevcut Ege 4km verisini koru (site/ege_data)
+        uses: actions/cache/restore@v4
+        with:
+          path: site/ege_data
+          key: ege-data-keep-${{ github.run_id }}
+          restore-keys: |
+            ege-data-
+
       - name: anadoluwrf.org (Cloudflare) uzerine yayinla
         uses: cloudflare/wrangler-action@v3
         with:
